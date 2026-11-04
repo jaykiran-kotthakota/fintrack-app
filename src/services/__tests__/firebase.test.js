@@ -60,3 +60,11 @@ test('I9 an offline edit does not hang the save spinner', async () => {
   expect(done).toBe(true);
   expect(JSON.parse(await AsyncStorage.getItem('pending_writes:u1'))).toHaveLength(1);
 });
+
+test('Task 6 getTransaction returns the saved edit', async () => {
+  await syncTransactions([tx(1)]);
+  const [saved] = await fetchTransactions();
+  await updateTransaction(saved.id, { category: 'Health' });
+  const { getTransaction } = require('../firebase');
+  expect((await getTransaction(saved.id)).category).toBe('Health');
+});

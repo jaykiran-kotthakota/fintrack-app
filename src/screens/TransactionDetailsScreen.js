@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,11 +6,17 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
 import { Avatar, Card } from '../components/ui';
 import { signedINR } from '../utils/format';
-import { deleteTransaction } from '../services/firebase';
+import { deleteTransaction, getTransaction } from '../services/firebase';
 
 export default function TransactionDetailsScreen({ route, navigation }) {
-  const { transaction } = route.params;
+  // route.params is a snapshot from the list; re-read on focus so a saved edit shows up here (Task 6)
+  const [transaction, setTransaction] = useState(route.params.transaction);
   const { colors } = useTheme();
+
+  useEffect(() => navigation.addListener('focus', async () => {
+    const fresh = await getTransaction(route.params.transaction.id).catch(() => null);
+    if (fresh) setTransaction(fresh);
+  }), [navigation, route.params.transaction.id]);
   const [deleting, setDeleting] = useState(false);
 
   const isDebit = transaction.type === 'debit';

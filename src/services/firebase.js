@@ -4,7 +4,7 @@ import { getAnalytics, isSupported } from "firebase/analytics";
 import { initializeAuth, getAuth, GoogleAuthProvider, signInWithCredential, linkWithCredential, onAuthStateChanged, signOut, signInAnonymously, browserLocalPersistence, browserPopupRedirectResolver } from "firebase/auth";
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { getFirestore, initializeFirestore, persistentLocalCache, collection, doc, getDocs, query, orderBy, writeBatch } from "firebase/firestore";
+import { getFirestore, initializeFirestore, persistentLocalCache, collection, doc, getDoc, getDocs, query, orderBy, writeBatch } from "firebase/firestore";
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
 
@@ -255,6 +255,18 @@ export async function fetchTransactions() {
     console.log('fetchTransactions: Network failed, falling back to cache');
     const cached = await ReactNativeAsyncStorage.getItem(cacheKey(user.uid));
     return cached ? JSON.parse(cached) : [];
+  }
+}
+
+// One transaction as stored now (server, else this user's cache); null if it's gone.
+export async function getTransaction(id) {
+  const user = await ensureSignedIn();
+  try {
+    const snap = await getDoc(doc(txCol(user.uid), id));
+    return snap.exists() ? { ...snap.data(), id } : null;
+  } catch (err) {
+    const cached = JSON.parse((await ReactNativeAsyncStorage.getItem(cacheKey(user.uid))) || '[]');
+    return cached.find((t) => t.id === id) || null;
   }
 }
 
