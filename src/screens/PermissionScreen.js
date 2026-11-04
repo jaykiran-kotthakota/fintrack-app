@@ -4,19 +4,25 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
 import { Avatar } from '../components/ui';
-import { requestSmsPermission, readRecentSms } from '../services/smsReader';
-import { parseSmsBatch } from '../utils/smsParser';
-import { categorizeBatch } from '../utils/categorizer';
-import { syncTransactions } from '../services/firebase';
+import { requestSmsPermission } from '../services/smsReader';
+import { auth } from '../services/firebase';
+import { runSmsScan, markSmsOnboarded } from '../services/smsScan';
 
 export default function PermissionScreen({ navigation }) {
   const { colors } = useTheme();
   const [loading, setLoading] = useState(false);
 
+  // Choosing to add payments by hand also counts: don't ask again on every launch (Task 7)
+  const skip = () => {
+    const uid = auth.currentUser?.uid;
+    if (uid) markSmsOnboarded(uid).catch(() => {});
+    navigation.replace('Main');
+  };
+
   const handleScan = async () => {
     if (Platform.OS === 'web') {
       Alert.alert('Web Mode', 'SMS scanning is not available on the web. Proceeding to Dashboard.');
-      navigation.replace('Main');
+      skip();
       return;
     }
 
@@ -28,19 +34,13 @@ export default function PermissionScreen({ navigation }) {
         setLoading(false);
         return;
       }
-      const rawSms = await readRecentSms(90);
-      const parsed = parseSmsBatch(rawSms);
-      const categorized = categorizeBatch(parsed);
-
-      console.log('Syncing to Firebase...');
-
       // Add a timeout so it doesn't hang forever if Firestore is unreachable
-      const syncPromise = syncTransactions(categorized);
+      const scanPromise = runSmsScan(auth.currentUser?.uid);
       const timeoutPromise = new Promise((_, reject) =>
         setTimeout(() => reject(new Error('Firebase sync timed out. Have you created the Firestore Database in your Firebase Console?')), 15000)
       );
 
-      await Promise.race([syncPromise, timeoutPromise]);
+      await Promise.race([scanPromise, timeoutPromise]);
 
       console.log('Sync complete, navigating to Main');
       navigation.replace('Main');
@@ -76,7 +76,7 @@ export default function PermissionScreen({ navigation }) {
         >
           <Text style={[styles.buttonText, { color: colors.onPrimary }]}>{loading ? 'Scanning…' : 'Scan my SMS'}</Text>
         </Pressable>
-        <Pressable onPress={() => navigation.replace('Main')} style={styles.skipBtn}>
+        <Pressable onPress={skip} style={styles.skipBtn}>
           <Text style={[styles.skip, { color: colors.text }]}>I'll add transactions myself</Text>
         </Pressable>
         <Text style={[styles.note, { color: colors.textMuted }]}>Android only</Text>

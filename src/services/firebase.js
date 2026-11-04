@@ -181,32 +181,36 @@ async function commitWrites(uid, writes) {
     }
     await batch.commit();
   }
+  return ops.filter((w) => w.action === 'CREATE').length;
 }
 
 /**
  * Commits now, or queues for later. Offline, Firestore never settles the write,
  * so give up waiting after a few seconds and let the UI move on (I9).
  */
+// Resolves to the number of new docs created, or null when the writes were queued
 async function writeOrQueue(uid, writes) {
   let timer;
   try {
-    const ok = await Promise.race([
-      commitWrites(uid, writes).then(() => true),
-      new Promise((resolve) => { timer = setTimeout(() => resolve(false), WRITE_TIMEOUT_MS); }),
+    const created = await Promise.race([
+      commitWrites(uid, writes),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), WRITE_TIMEOUT_MS); }),
     ]);
-    if (ok) return;
+    if (created !== null) return created;
   } catch (err) {
     console.log('Write failed, queuing offline', err?.message);
   } finally {
     clearTimeout(timer);
   }
   await queuePendingWrites(uid, writes);
+  return null;
 }
 
+// Returns how many transactions were new, or null if they were queued offline
 export async function syncTransactions(transactions) {
   const user = await ensureSignedIn();
-  if (!transactions || transactions.length === 0) return;
-  await writeOrQueue(user.uid, transactions.map((t) => ({ action: 'CREATE', id: txId(t), data: t })));
+  if (!transactions || transactions.length === 0) return 0;
+  return writeOrQueue(user.uid, transactions.map((t) => ({ action: 'CREATE', id: txId(t), data: t })));
 }
 
 async function readQueue(uid) {

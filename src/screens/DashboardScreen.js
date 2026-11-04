@@ -7,6 +7,7 @@ import { fonts } from '../theme/fonts';
 import { auth } from '../services/firebase';
 import { useNetworkStatus } from '../services/networkMonitor';
 import { useTransactions } from '../services/useTransactions';
+import { SmsRefreshButton } from '../components/SmsRefresh';
 import { Card, Chip, TxRow } from '../components/ui';
 import {
   monthKey, monthName, formatINR, splitINR, dayLabel, initials, categoryBreakdown, categoryPhrase,
@@ -65,6 +66,7 @@ export default function DashboardScreen({ navigation }) {
           <View style={styles.headerRight}>
             {!isOnline && <StatusPill icon="cloud-offline-outline" label="Cached" />}
             {pendingCount > 0 && <StatusPill icon="time-outline" label={`${pendingCount} pending`} />}
+            <SmsRefreshButton onDone={reload} auto />
             <Pressable
               style={[styles.bell, { borderColor: colors.border, backgroundColor: colors.surface }]}
               onPress={() => navigation.navigate('Notifications')}

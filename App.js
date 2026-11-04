@@ -22,6 +22,7 @@ import ImportScreen from './src/screens/ImportScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
 import { subscribeAuth } from './src/services/firebase';
 import { routeFor } from './src/services/authRoute';
+import { initialAppRoute } from './src/services/smsScan';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { fontAssets, fonts } from './src/theme/fonts';
 import { NetworkProvider } from './src/services/networkMonitor';
@@ -145,6 +146,7 @@ function RootApp() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [onboardingDone, setOnboardingDone] = useState(true);
+  const [startRoute, setStartRoute] = useState('Permission');
   const [fontsLoaded] = useFonts(fontAssets);
   const { colors, isDarkMode } = useTheme();
 
@@ -162,11 +164,13 @@ function RootApp() {
 
   useEffect(() => {
     const unsubscribe = subscribeAuth(async (u) => {
-      setUser(u);
       if (u && !u.isAnonymous) {
         const done = await AsyncStorage.getItem('onboarding_done');
         setOnboardingDone(done === 'true');
       }
+      // The "Scan my SMS" screen is a first-run screen; after that the app opens on Main (Task 7)
+      if (u) setStartRoute(await initialAppRoute(u.uid).catch(() => 'Permission'));
+      setUser(u);
       setLoading(false);
     });
 
@@ -212,7 +216,7 @@ function RootApp() {
         <OfflineBanner />
         <NavigationContainer theme={navTheme}>
           <StatusBar style={isDarkMode ? 'light' : 'dark'} />
-          <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+          <Stack.Navigator key={user?.uid || 'signed-out'} initialRouteName={route === 'app' ? startRoute : undefined} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
             {route === 'auth' ? (
               <>
                 <Stack.Screen name="Landing" component={LandingScreen} />

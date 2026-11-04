@@ -68,3 +68,8 @@ test('Task 6 getTransaction returns the saved edit', async () => {
   const { getTransaction } = require('../firebase');
   expect((await getTransaction(saved.id)).category).toBe('Health');
 });
+
+test('Task 7 syncTransactions returns how many were new', async () => {
+  expect(await syncTransactions([tx(1), tx(2)])).toBe(2);
+  expect(await syncTransactions([tx(1), tx(2), tx(3)])).toBe(1);
+});

@@ -15,6 +15,12 @@ export async function requestSmsPermission() {
   return granted === PermissionsAndroid.RESULTS.GRANTED;
 }
 
+// Checks without prompting, for the background scan
+export async function hasSmsPermission() {
+  if (Platform.OS !== 'android') return false;
+  return PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
+}
+
 /**
  * Reads inbox SMS from the last `days` days.
  * @returns {Promise<Array<{address: string, body: string, date: number}>>}

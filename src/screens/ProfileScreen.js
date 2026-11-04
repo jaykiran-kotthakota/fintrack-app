@@ -16,6 +16,7 @@ import { initials, dayLabel, CURRENCIES, exportCsv } from '../utils/format';
 import { IMPORT_KINDS, availableImportKinds } from '../services/importer';
 import { updateProfile } from 'firebase/auth';
 import GoogleSignInButton from '../components/GoogleSignInButton';
+import { useSmsRefresh, SpinningRefreshIcon, smsRefreshAvailable } from '../components/SmsRefresh';
 
 const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label: v }));
@@ -23,7 +24,8 @@ const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label
 export default function ProfileScreen({ navigation }) {
   const user = auth.currentUser;
   const { colors, isDarkMode, toggleTheme, currency, setCurrency } = useTheme();
-  const { transactions } = useTransactions(navigation);
+  const { transactions, reload } = useTransactions(navigation);
+  const { scanning: smsScanning, refresh: refreshSms } = useSmsRefresh({ onDone: reload });
 
   const [spendingAlerts, setSpendingAlerts] = useState(true);
   const [weeklyDigest, setWeeklyDigest] = useState(false);
@@ -228,6 +230,12 @@ export default function ProfileScreen({ navigation }) {
               <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
             </Row>
           ))}
+          {smsRefreshAvailable() && (
+            <Row onPress={smsScanning ? undefined : refreshSms}>
+              <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Refresh from SMS</Text>
+              <SpinningRefreshIcon spinning={smsScanning} size={20} color={colors.primary} />
+            </Row>
+          )}
           <Row last onPress={() => navigation.navigate('Permission')}>
             <Text style={[styles.linkText, { color: colors.primary }]}>+ {accounts.length ? 'Link another account' : 'Scan SMS for bank accounts'}</Text>
           </Row>
