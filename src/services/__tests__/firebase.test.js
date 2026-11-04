@@ -38,13 +38,13 @@ test('I10 2,000 transactions are written in batches of at most 450', async () =>
 
 describe('I8 offline queue', () => {
   test('I8 item queued during a flush survives the flush', async () => {
-    await AsyncStorage.setItem('pending_writes', JSON.stringify([{ action: 'SET', id: 'a', data: { category: 'X' } }]));
+    await AsyncStorage.setItem('pending_writes:u1', JSON.stringify([{ action: 'SET', id: 'a', data: { category: 'X' } }]));
     const flushing = flushPendingWrites();
     // queued while the flush is in flight
-    const q = JSON.parse(await AsyncStorage.getItem('pending_writes'));
-    await AsyncStorage.setItem('pending_writes', JSON.stringify([...q, { action: 'SET', id: 'b', data: { category: 'Y' } }]));
+    const q = JSON.parse(await AsyncStorage.getItem('pending_writes:u1'));
+    await AsyncStorage.setItem('pending_writes:u1', JSON.stringify([...q, { action: 'SET', id: 'b', data: { category: 'Y' } }]));
     await flushing;
-    const left = JSON.parse((await AsyncStorage.getItem('pending_writes')) || '[]');
+    const left = JSON.parse((await AsyncStorage.getItem('pending_writes:u1')) || '[]');
     expect(left.map((w) => w.id)).toEqual(['b']);
     expect(store.get('users/u1/transactions/a')).toEqual({ category: 'X' });
   });
@@ -58,5 +58,5 @@ test('I9 an offline edit does not hang the save spinner', async () => {
   await jest.advanceTimersByTimeAsync(10000);
   jest.useRealTimers();
   expect(done).toBe(true);
-  expect(JSON.parse(await AsyncStorage.getItem('pending_writes'))).toHaveLength(1);
+  expect(JSON.parse(await AsyncStorage.getItem('pending_writes:u1'))).toHaveLength(1);
 });

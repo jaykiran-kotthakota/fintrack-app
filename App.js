@@ -21,6 +21,7 @@ import OnboardingScreen from './src/screens/OnboardingScreen';
 import ImportScreen from './src/screens/ImportScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
 import { subscribeAuth } from './src/services/firebase';
+import { routeFor } from './src/services/authRoute';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { fontAssets, fonts } from './src/theme/fonts';
 import { NetworkProvider } from './src/services/networkMonitor';
@@ -176,8 +177,8 @@ function RootApp() {
     return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
   }
 
-  // A user is fully authenticated if they exist and are NOT anonymous
-  const isAuthenticated = user && !user.isAnonymous;
+  // Guests are signed in too (C2); only Google accounts go through onboarding
+  const route = routeFor(user, onboardingDone);
 
   const appScreens = (
     <>
@@ -212,12 +213,12 @@ function RootApp() {
         <NavigationContainer theme={navTheme}>
           <StatusBar style={isDarkMode ? 'light' : 'dark'} />
           <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-            {!isAuthenticated ? (
+            {route === 'auth' ? (
               <>
                 <Stack.Screen name="Landing" component={LandingScreen} />
                 <Stack.Screen name="Login" component={LoginScreen} />
               </>
-            ) : !onboardingDone ? (
+            ) : route === 'onboarding' ? (
               <>
                 <Stack.Screen name="Onboarding" component={OnboardingScreen} />
                 {appScreens}

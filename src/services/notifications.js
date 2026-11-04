@@ -54,7 +54,7 @@ function summarise(transactions) {
   return `You spent ${formatINR(total)} across ${week.length} payments. Most went to ${categoryPhrase(top.name)} (${Math.round(top.pct * 100)}%).`;
 }
 
-async function cancelDigest() {
+export async function cancelDigest() {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   await Promise.all(
     scheduled

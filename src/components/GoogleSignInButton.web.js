@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
-import { auth, linkOrSignInWithGoogle } from '../services/firebase';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { auth, upgradeToGoogle } from '../services/firebase';
+import { GoogleAuthProvider, signInWithPopup, linkWithPopup } from 'firebase/auth';
 
 export default function GoogleSignInButton() {
   const [loading, setLoading] = useState(false);
@@ -11,12 +11,13 @@ export default function GoogleSignInButton() {
   const handleGoogleLogin = async () => {
     setLoading(true);
     try {
+      // Link the guest in place (same uid) instead of replacing it (I12)
       const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      if (credential?.idToken) {
-        await linkOrSignInWithGoogle(credential.idToken);
-      }
+      await upgradeToGoogle(null, {
+        link: (user) => linkWithPopup(user, provider),
+        signIn: () => signInWithPopup(auth, provider),
+        credentialFromError: (e) => GoogleAuthProvider.credentialFromError(e),
+      });
     } catch (error) {
       console.error('Web Google Sign-In Error:', error);
       if (error.message.includes('Cross-Origin-Opener-Policy') || error.message.includes('auth/argument-error')) {

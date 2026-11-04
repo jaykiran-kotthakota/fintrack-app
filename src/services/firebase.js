@@ -64,30 +64,62 @@ export function subscribeAuth(callback) {
   return onAuthStateChanged(auth, callback);
 }
 
+// Local caches are per user so a different account on this device never sees them (I11)
+const cacheKey = (uid) => `cached_transactions:${uid}`;
+const queueKey = (uid) => `pending_writes:${uid}`;
+const LOCAL_USER_KEYS = ['user_profile', 'onboarding_done', 'cached_transactions', 'pending_writes'];
+
 export async function logout() {
+  const uid = auth.currentUser?.uid;
+  if (uid) await flushPendingWrites(); // last chance for queued edits to reach the server
+  const keys = await ReactNativeAsyncStorage.getAllKeys();
+  await ReactNativeAsyncStorage.multiRemove(keys.filter((k) => LOCAL_USER_KEYS.some((p) => k === p || k.startsWith(p + ':'))));
+  try {
+    const { cancelDigest } = require('./notifications');
+    await cancelDigest();
+  } catch (e) {
+    console.warn('Could not cancel digests', e);
+  }
   await signOut(auth);
 }
 
-export async function linkOrSignInWithGoogle(idToken) {
-  const credential = GoogleAuthProvider.credential(idToken);
-  
-  if (auth.currentUser && auth.currentUser.isAnonymous) {
-    try {
-      await linkWithCredential(auth.currentUser, credential);
-      console.log('Successfully linked anonymous account to Google');
-    } catch (err) {
-      if (err.code === 'auth/credential-already-in-use') {
-        // The Google account is already linked to another Firebase user.
-        // Sign in directly (will lose current anonymous data)
-        await signInWithCredential(auth, credential);
-      } else {
-        throw err;
-      }
-    }
-  } else {
-    // New user or signing in again
-    await signInWithCredential(auth, credential);
+const IN_USE = new Set(['auth/credential-already-in-use', 'auth/email-already-in-use']);
+
+/**
+ * Google sign-in that upgrades the guest account in place (same uid), ported from Nudge.
+ * If that Google account already has a uid, switch to it and copy the guest's transactions over (I12).
+ * @param cred  Google credential (native), or null when api.link/api.signIn run a popup (web)
+ * @param api   { link(user, cred), signIn(cred), credentialFromError?(e) }
+ */
+export async function upgradeToGoogle(cred, api) {
+  const guest = auth.currentUser;
+  if (!guest?.isAnonymous) {
+    const { user } = await api.signIn(cred);
+    return { uid: user.uid, linked: false };
   }
+  try {
+    const { user } = await api.link(guest, cred);
+    return { uid: user.uid, linked: true };
+  } catch (e) {
+    if (!IN_USE.has(e?.code)) throw e;
+    const existing = cred || api.credentialFromError?.(e);
+    if (!existing) throw e;
+    const guestTxs = await fetchTransactions(); // must read before switching: rules only allow the owner
+    const { user } = await signInWithCredential(auth, existing);
+    if (guestTxs.length) {
+      await writeOrQueue(user.uid, guestTxs.map(({ id, ...data }) => ({ action: 'CREATE', id, data })));
+    }
+    return { uid: user.uid, linked: false, merged: guestTxs.length };
+  }
+}
+
+/** Native: idToken from @react-native-google-signin (v11 returns it at the top level, v13+ under .data). */
+export function linkOrSignInWithGoogle(idToken) {
+  const credential = GoogleAuthProvider.credential(idToken);
+  return upgradeToGoogle(credential, {
+    link: (user, c) => linkWithCredential(user, c),
+    signIn: (c) => signInWithCredential(auth, c),
+  });
 }
 
 export async function ensureSignedIn() {
@@ -102,7 +134,8 @@ export async function ensureSignedIn() {
 }
 
 export async function getPendingWritesCount() {
-  return (await readQueue()).length;
+  const uid = auth.currentUser?.uid;
+  return uid ? (await readQueue(uid)).length : 0;
 }
 
 // Transactions are stored at users/{uid}/transactions/{txId}
@@ -166,7 +199,7 @@ async function writeOrQueue(uid, writes) {
   } finally {
     clearTimeout(timer);
   }
-  await queuePendingWrites(writes);
+  await queuePendingWrites(uid, writes);
 }
 
 export async function syncTransactions(transactions) {
@@ -175,16 +208,14 @@ export async function syncTransactions(transactions) {
   await writeOrQueue(user.uid, transactions.map((t) => ({ action: 'CREATE', id: txId(t), data: t })));
 }
 
-const QUEUE_KEY = 'pending_writes';
-
-async function readQueue() {
-  const q = await ReactNativeAsyncStorage.getItem(QUEUE_KEY);
+async function readQueue(uid) {
+  const q = await ReactNativeAsyncStorage.getItem(queueKey(uid));
   return q ? JSON.parse(q) : [];
 }
 
-async function queuePendingWrites(items) {
-  const writes = await readQueue();
-  await ReactNativeAsyncStorage.setItem(QUEUE_KEY, JSON.stringify([...writes, ...items]));
+async function queuePendingWrites(uid, items) {
+  const writes = await readQueue(uid);
+  await ReactNativeAsyncStorage.setItem(queueKey(uid), JSON.stringify([...writes, ...items]));
 }
 
 let flushing = null;
@@ -195,14 +226,17 @@ export function flushPendingWrites() {
 }
 
 async function doFlush() {
-  const writes = await readQueue();
+  // Never create a guest account just to flush: no user means nothing of theirs to send
+  await auth.authStateReady?.();
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  const writes = await readQueue(uid);
   if (writes.length === 0) return;
   try {
-    const user = await ensureSignedIn();
-    await commitWrites(user.uid, writes);
+    await commitWrites(uid, writes);
     // Only drop what was flushed; anything queued meanwhile stays (I8)
-    const now = await readQueue();
-    await ReactNativeAsyncStorage.setItem(QUEUE_KEY, JSON.stringify(now.slice(writes.length)));
+    const now = await readQueue(uid);
+    await ReactNativeAsyncStorage.setItem(queueKey(uid), JSON.stringify(now.slice(writes.length)));
     console.log('Flushed', writes.length, 'offline transactions');
   } catch (err) {
     console.error('Failed to flush offline transactions', err);
@@ -214,11 +248,11 @@ export async function fetchTransactions() {
   try {
     const snap = await getDocs(query(txCol(user.uid), orderBy('date', 'desc')));
     const data = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-    await ReactNativeAsyncStorage.setItem('cached_transactions', JSON.stringify(data));
+    await ReactNativeAsyncStorage.setItem(cacheKey(user.uid), JSON.stringify(data));
     return data;
   } catch (err) {
     console.log('fetchTransactions: Network failed, falling back to cache');
-    const cached = await ReactNativeAsyncStorage.getItem('cached_transactions');
+    const cached = await ReactNativeAsyncStorage.getItem(cacheKey(user.uid));
     return cached ? JSON.parse(cached) : [];
   }
 }

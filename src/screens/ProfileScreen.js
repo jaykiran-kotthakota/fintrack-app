@@ -15,6 +15,7 @@ import { Card, Toggle, Segmented } from '../components/ui';
 import { initials, dayLabel, CURRENCIES } from '../utils/format';
 import { IMPORT_KINDS } from '../services/importer';
 import { updateProfile } from 'firebase/auth';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label: v }));
@@ -313,6 +314,12 @@ export default function ProfileScreen({ navigation }) {
           </Row>
         </Card>
 
+        {user?.isAnonymous && (
+          // Guests skip the login screen now (C2), so this is where they keep their data with Google
+          <View style={{ marginTop: 28 }}>
+            <GoogleSignInButton />
+          </View>
+        )}
         <Pressable onPress={logout} style={styles.signOut}>
           <Text style={[styles.signOutText, { color: colors.danger }]}>Sign out</Text>
         </Pressable>

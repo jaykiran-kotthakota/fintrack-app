@@ -17,8 +17,10 @@ export default function GoogleSignInButton() {
     try {
       await GoogleSignin.hasPlayServices();
       const userInfo = await GoogleSignin.signIn();
-      if (userInfo.idToken) {
-        await linkOrSignInWithGoogle(userInfo.idToken);
+      // v11 returns { idToken }, v13+ returns { type, data: { idToken } }
+      const idToken = userInfo?.data?.idToken ?? userInfo?.idToken;
+      if (idToken) {
+        await linkOrSignInWithGoogle(idToken);
       }
     } catch (error) {
       if (error.code === statusCodes.SIGN_IN_CANCELLED) {
