@@ -9,6 +9,9 @@ export function NetworkProvider({ children }) {
   const [wasOffline, setWasOffline] = useState(false);
 
   useEffect(() => {
+    // Writes queued in an earlier session go out as soon as the app starts (I8)
+    flushPendingWrites().catch((err) => console.log('Flush on start failed:', err));
+
     const unsubscribe = NetInfo.addEventListener((state) => {
       const connected = !!(state.isConnected && state.isInternetReachable !== false);
 
