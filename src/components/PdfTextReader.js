@@ -4,17 +4,18 @@ import { WebView } from 'react-native-webview';
 
 // pdf.js runs inside a hidden WebView; it rebuilds text lines from glyph positions
 // and posts them back. Needs internet the first time to load pdf.js.
-const HTML = `<!doctype html><html><head><meta charset="utf-8">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-</head><body><script>
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// pdf.js 4.x (patched for CVE-2024-4367) is ES-module only; eval stays off as a second guard (M21)
+export const PDF_HTML = `<!doctype html><html><head><meta charset="utf-8">
+</head><body><script type="module">
+import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
 function send(o) { window.ReactNativeWebView.postMessage(JSON.stringify(o)); }
 window.readPdf = async function (b64, password) {
   try {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const pdf = await pdfjsLib.getDocument({ data: bytes, password: password || undefined }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: bytes, password: password || undefined, isEvalSupported: false }).promise;
     const out = [];
     for (let p = 1; p <= pdf.numPages; p++) {
       const content = await (await pdf.getPage(p)).getTextContent();
@@ -67,7 +68,7 @@ const PdfTextReader = forwardRef(function PdfTextReader({ onReady, onText, onPas
       <WebView
         ref={web}
         originWhitelist={['*']}
-        source={{ html: HTML, baseUrl: 'https://localhost' }}
+        source={{ html: PDF_HTML, baseUrl: 'https://localhost' }}
         onMessage={onMessage}
         onError={(e) => onError(new Error(e.nativeEvent.description))}
         javaScriptEnabled
