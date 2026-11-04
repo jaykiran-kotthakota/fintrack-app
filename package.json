@@ -5,22 +5,33 @@
   "private": true,
   "scripts": {
     "start": "expo start",
+    "dev": "expo start",
+    "web": "expo start --web",
     "android": "expo run:android",
     "build:apk": "eas build -p android --profile preview",
     "ios": "expo run:ios"
   },
   "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/newsreader": "^0.4.1",
     "@expo/metro-runtime": "~3.2.3",
     "@react-native-async-storage/async-storage": "1.23.1",
     "@react-native-community/datetimepicker": "8.0.1",
+    "@react-native-community/netinfo": "11.3.1",
     "@react-native-google-signin/google-signin": "^11.0.1",
+    "@react-native-ml-kit/text-recognition": "^2.0.0",
     "@react-navigation/bottom-tabs": "^6.5.20",
     "@react-navigation/native": "^6.1.17",
     "@react-navigation/native-stack": "^6.9.26",
     "expo": "~51.0.0",
     "expo-auth-session": "~5.5.2",
     "expo-crypto": "~13.0.2",
+    "expo-document-picker": "~12.0.2",
+    "expo-file-system": "~17.0.1",
+    "expo-image-picker": "~15.1.0",
+    "expo-notifications": "~0.28.19",
     "expo-status-bar": "~1.12.1",
+    "expo-updates": "~0.25.28",
     "firebase": "^10.12.2",
     "react": "18.2.0",
     "react-dom": "18.2.0",
@@ -30,7 +41,9 @@
     "react-native-safe-area-context": "4.10.5",
     "react-native-screens": "~3.31.1",
     "react-native-svg": "15.2.0",
-    "react-native-web": "~0.19.10"
+    "react-native-web": "~0.19.10",
+    "react-native-webview": "13.8.6",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@babel/core": "^7.24.0"

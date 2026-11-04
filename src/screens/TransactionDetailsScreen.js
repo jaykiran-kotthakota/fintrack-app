@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, categoryColors } from '../theme/colors';
-import { categoryIcons } from '../theme/categoryIcons';
+import { useTheme } from '../theme/ThemeContext';
+import { fonts } from '../theme/fonts';
+import { Avatar, Card } from '../components/ui';
+import { signedINR } from '../utils/format';
 import { deleteTransaction } from '../services/firebase';
 
 export default function TransactionDetailsScreen({ route, navigation }) {
   const { transaction } = route.params;
+  const { colors } = useTheme();
   const [deleting, setDeleting] = useState(false);
 
   const isDebit = transaction.type === 'debit';
-  const iconColor = categoryColors[transaction.category] || colors.textMuted;
   const dateStr = new Date(transaction.date).toLocaleString('en-IN', {
-    day: 'numeric', month: 'long', year: 'numeric',
+    weekday: 'short', day: 'numeric', month: 'long', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hour12: true
   });
 
@@ -22,8 +25,8 @@ export default function TransactionDetailsScreen({ route, navigation }) {
       'Are you sure you want to delete this transaction?',
       [
         { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Delete', 
+        {
+          text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             setDeleting(true);
@@ -41,90 +44,82 @@ export default function TransactionDetailsScreen({ route, navigation }) {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={26} color={colors.text} />
+        <Pressable onPress={() => navigation.goBack()} style={[styles.iconBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+          <Ionicons name="chevron-down" size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.headerTitle}>Transaction Details</Text>
-        <View style={{ width: 26 }} />
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 20 }}>
-        <View style={styles.topSection}>
-          <View style={[styles.iconBadge, { backgroundColor: iconColor + '33' }]}>
-            <Ionicons name={categoryIcons[transaction.category] || 'ellipsis-horizontal-outline'} size={32} color={iconColor} />
-          </View>
-          <Text style={styles.merchant}>{transaction.merchant}</Text>
-          <Text style={[styles.amount, { color: isDebit ? colors.danger : colors.success }]}>
-            {isDebit ? '-' : '+'}₹{transaction.amount.toLocaleString('en-IN')}
-          </Text>
-          <Text style={styles.date}>{dateStr}</Text>
-        </View>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Avatar name={transaction.merchant || transaction.category} category={transaction.category} size={56} />
+        <Text style={[styles.merchant, { color: colors.text }]}>{transaction.merchant || transaction.category}</Text>
+        <Text style={[styles.amount, { color: isDebit ? colors.text : colors.success }]}>{signedINR(transaction, 2)}</Text>
+        <Text style={[styles.date, { color: colors.textMuted }]}>{dateStr}</Text>
 
-        <View style={styles.card}>
+        <Card style={styles.group}>
           <DetailRow label="Category" value={transaction.category} />
           <DetailRow label="Type" value={isDebit ? 'Spent' : 'Received'} />
-          <DetailRow label="Source/Bank" value={transaction.bank || 'Manual'} />
-        </View>
+          <DetailRow label="Account" value={transaction.bank || 'Manual'} last={!transaction.notes} />
+          {transaction.notes ? (
+            <DetailRow label="Notes" value={transaction.notes} last />
+          ) : null}
+        </Card>
 
-        {transaction.raw && (
-          <View style={styles.card}>
-            <Text style={styles.rawLabel}>Raw Message</Text>
-            <Text style={styles.rawText}>{transaction.raw}</Text>
-          </View>
-        )}
+        {transaction.raw ? (
+          <>
+            <Text style={[styles.sectionLabel, { color: colors.text }]}>Original SMS</Text>
+            <Card>
+              <Text style={[styles.raw, { color: colors.textMuted }]}>{transaction.raw}</Text>
+            </Card>
+          </>
+        ) : null}
 
-        <View style={styles.actionButtons}>
-          <Pressable 
-            style={[styles.btn, styles.editBtn]} 
+        <View style={styles.actions}>
+          <Pressable
+            style={[styles.btn, { backgroundColor: colors.primary }]}
             onPress={() => navigation.navigate('AddTransaction', { transaction })}
           >
-            <Ionicons name="pencil" size={18} color={colors.bg} style={{ marginRight: 6 }} />
-            <Text style={styles.editBtnText}>Edit</Text>
+            <Text style={[styles.btnText, { color: colors.onPrimary }]}>Edit</Text>
           </Pressable>
-          <Pressable 
-            style={[styles.btn, styles.deleteBtn]} 
+          <Pressable
+            style={[styles.btn, { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }]}
             onPress={handleDelete}
             disabled={deleting}
           >
-            <Ionicons name="trash" size={18} color={colors.danger} style={{ marginRight: 6 }} />
-            <Text style={styles.deleteBtnText}>{deleting ? 'Deleting...' : 'Delete'}</Text>
+            <Text style={[styles.btnText, { color: colors.danger }]}>{deleting ? 'Deleting…' : 'Delete'}</Text>
           </Pressable>
         </View>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
-function DetailRow({ label, value }) {
+function DetailRow({ label, value, last }) {
+  const { colors } = useTheme();
   return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
+    <View style={[styles.detailRow, !last && { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
+      <Text style={[styles.detailLabel, { color: colors.textMuted }]}>{label}</Text>
+      <Text style={[styles.detailValue, { color: colors.text }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 10 },
-  headerTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
-  topSection: { alignItems: 'center', marginBottom: 32, marginTop: 10 },
-  iconBadge: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
-  merchant: { color: colors.text, fontSize: 22, fontWeight: '700', marginBottom: 8, textAlign: 'center' },
-  amount: { fontSize: 32, fontWeight: '800', marginBottom: 8 },
-  date: { color: colors.textMuted, fontSize: 14 },
-  card: { backgroundColor: colors.surface, borderRadius: 16, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: colors.border },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border + '55' },
-  detailLabel: { color: colors.textMuted, fontSize: 15 },
-  detailValue: { color: colors.text, fontSize: 15, fontWeight: '600' },
-  rawLabel: { color: colors.textMuted, fontSize: 13, marginBottom: 8 },
-  rawText: { color: colors.text, fontSize: 14, lineHeight: 20, fontStyle: 'italic' },
-  actionButtons: { flexDirection: 'row', gap: 12, marginTop: 16 },
-  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: 12, borderWidth: 1 },
-  editBtn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  editBtnText: { color: colors.bg, fontSize: 16, fontWeight: '700' },
-  deleteBtn: { backgroundColor: 'transparent', borderColor: colors.danger },
-  deleteBtnText: { color: colors.danger, fontSize: 16, fontWeight: '700' }
+  container: { flex: 1 },
+  header: { paddingHorizontal: 24, paddingTop: 12, flexDirection: 'row' },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  scroll: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, maxWidth: 600, width: '100%', alignSelf: 'center' },
+  merchant: { fontFamily: fonts.sansMedium, fontSize: 18, marginTop: 16 },
+  amount: { fontFamily: fonts.serif, fontSize: 52, letterSpacing: -1, marginTop: 4 },
+  date: { fontFamily: fonts.sans, fontSize: 14, marginTop: 4, marginBottom: 28 },
+  group: { paddingVertical: 0, paddingHorizontal: 18 },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 54 },
+  detailLabel: { fontFamily: fonts.sans, fontSize: 15 },
+  detailValue: { fontFamily: fonts.sansMedium, fontSize: 15 },
+  sectionLabel: { fontFamily: fonts.sansSemi, fontSize: 15, marginTop: 24, marginBottom: 10 },
+  raw: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 21 },
+  actions: { flexDirection: 'row', gap: 12, marginTop: 28 },
+  btn: { flex: 1, alignItems: 'center', paddingVertical: 16, borderRadius: 18 },
+  btnText: { fontFamily: fonts.sansSemi, fontSize: 16 },
 });

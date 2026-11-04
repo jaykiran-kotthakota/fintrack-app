@@ -1,8 +1,9 @@
 // Import the functions you need from the SDKs you need
 import { initializeApp, getApp, getApps } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
-import { initializeAuth, getReactNativePersistence, getAuth, GoogleAuthProvider, signInWithCredential, linkWithCredential, onAuthStateChanged, signOut, signInAnonymously } from "firebase/auth";
+import { initializeAuth, getAuth, GoogleAuthProvider, signInWithCredential, linkWithCredential, onAuthStateChanged, signOut, signInAnonymously, browserLocalPersistence, browserPopupRedirectResolver } from "firebase/auth";
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { getFirestore, initializeFirestore, collection, doc, setDoc, getDocs, query, orderBy, writeBatch } from "firebase/firestore";
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
@@ -26,11 +27,21 @@ let db;
 
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
-  auth = initializeAuth(app, {
-    persistence: getReactNativePersistence(ReactNativeAsyncStorage)
-  });
+  
+  const authConfig = {};
+  if (Platform.OS === 'web') {
+    authConfig.persistence = browserLocalPersistence;
+    authConfig.popupRedirectResolver = browserPopupRedirectResolver;
+  } else {
+    const { getReactNativePersistence } = require('firebase/auth');
+    authConfig.persistence = getReactNativePersistence(ReactNativeAsyncStorage);
+  }
+  
+  auth = initializeAuth(app, authConfig);
   db = initializeFirestore(app, {
-    experimentalForceLongPolling: true
+    experimentalForceLongPolling: true,
+    // Keep up to 40MB of data cached locally for offline access
+    cacheSizeBytes: 40 * 1024 * 1024,
   });
 } else {
   app = getApp();
@@ -79,12 +90,20 @@ export async function linkOrSignInWithGoogle(idToken) {
 }
 
 export async function ensureSignedIn() {
+  // Use the already-loaded user first — avoids a network call when offline
+  if (auth.currentUser) return auth.currentUser;
+
   await auth.authStateReady();
   if (!auth.currentUser) {
-    // Fallback: create an anonymous session so the app doesn't crash if they bypass login
     await signInAnonymously(auth);
   }
   return auth.currentUser;
+}
+
+export async function getPendingWritesCount() {
+  const q = await ReactNativeAsyncStorage.getItem('pending_writes');
+  const writes = q ? JSON.parse(q) : [];
+  return writes.length;
 }
 
 // Transactions are stored at users/{uid}/transactions/{txId}

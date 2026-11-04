@@ -1,127 +1,479 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, Alert, ActivityIndicator } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, ScrollView, Share, Alert, Modal, TextInput, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import Constants from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useTheme } from '../theme/ThemeContext';
+import { fonts } from '../theme/fonts';
 import { auth, logout } from '../services/firebase';
+import { useTransactions } from '../services/useTransactions';
+import { getAllCategories, addCustomCategory, removeCategory } from '../services/categories';
+import { isDigestEnabled, setDigestEnabled, sendTestDigest } from '../services/notifications';
+import { currentVersionLabel, checkAndDownloadUpdate, applyUpdate } from '../services/appUpdates';
+import { Card, Toggle, Segmented } from '../components/ui';
+import { initials, dayLabel, CURRENCIES } from '../utils/format';
+import { IMPORT_KINDS } from '../services/importer';
 import { updateProfile } from 'firebase/auth';
 
-export default function ProfileScreen() {
-  const user = auth.currentUser;
-  const [displayName, setDisplayName] = useState(user?.displayName || '');
-  const [isEditing, setIsEditing] = useState(false);
-  const [loading, setLoading] = useState(false);
+const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
+const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label: v }));
 
-  const handleSave = async () => {
-    if (!displayName.trim()) {
-      Alert.alert('Error', 'Name cannot be empty');
+export default function ProfileScreen({ navigation }) {
+  const user = auth.currentUser;
+  const { colors, isDarkMode, toggleTheme, currency, setCurrency } = useTheme();
+  const { transactions } = useTransactions(navigation);
+
+  const [spendingAlerts, setSpendingAlerts] = useState(true);
+  const [weeklyDigest, setWeeklyDigest] = useState(false);
+  const [showCurrency, setShowCurrency] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [showCategories, setShowCategories] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [newCategory, setNewCategory] = useState('');
+  const [updateState, setUpdateState] = useState('idle');
+
+  useEffect(() => {
+    isDigestEnabled().then(setWeeklyDigest);
+    getAllCategories().then(setCategories);
+  }, []);
+
+  const handleDigestToggle = async (enabled) => {
+    const ok = await setDigestEnabled(enabled, transactions);
+    if (!ok) {
+      Alert.alert('Notifications are off', 'Allow notifications for RupeeTrail in your phone settings to get the weekly digest.');
       return;
     }
-    setLoading(true);
+    setWeeklyDigest(enabled);
+    if (enabled) {
+      Alert.alert('Weekly digest on', 'You\'ll get a summary every Sunday at 9 AM.', [
+        { text: 'OK' },
+        { text: 'Send a test now', onPress: () => sendTestDigest(transactions) },
+      ]);
+    }
+  };
+
+  const handleAddCategory = async () => {
+    if (await addCustomCategory(newCategory)) {
+      setNewCategory('');
+      setCategories(await getAllCategories());
+    } else {
+      Alert.alert('Can\'t add that', 'It\'s empty or already in your list.');
+    }
+  };
+
+  const handleRemoveCategory = (name) => {
+    Alert.alert(`Remove "${name}"?`, 'Past transactions keep this category. It just won\'t be offered for new ones.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          await removeCategory(name);
+          setCategories(await getAllCategories());
+        },
+      },
+    ]);
+  };
+
+  const handleCheckUpdate = async () => {
+    if (updateState === 'downloaded') {
+      applyUpdate();
+      return;
+    }
+    setUpdateState('checking');
     try {
-      await updateProfile(user, { displayName });
-      setIsEditing(false);
-      Alert.alert('Success', 'Profile updated successfully!');
+      const result = await checkAndDownloadUpdate();
+      if (result === 'unsupported') {
+        setUpdateState('idle');
+        Alert.alert('Not available here', 'Updates only work in the installed app, not in Expo Go or development.');
+      } else {
+        setUpdateState(result);
+      }
+    } catch (e) {
+      setUpdateState('idle');
+      Alert.alert('Couldn\'t check for updates', e.message);
+    }
+  };
+
+  const updateValue = {
+    idle: 'Check',
+    checking: null,
+    latest: 'Up to date',
+    downloaded: 'Restart to update',
+  }[updateState];
+
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editName, setEditName] = useState(user?.displayName || '');
+  const [editAge, setEditAge] = useState('');
+  const [editGender, setEditGender] = useState('');
+  const [displayName, setDisplayName] = useState(user?.displayName || '');
+  const [saving, setSaving] = useState(false);
+
+  // Load profile data from local storage
+  useEffect(() => {
+    AsyncStorage.getItem('user_profile').then((data) => {
+      if (data) {
+        const profile = JSON.parse(data);
+        setEditAge(profile.age || '');
+        setEditGender(profile.gender || '');
+      }
+    });
+  }, []);
+
+  // Banks seen in SMS-parsed transactions, with their latest activity
+  const accounts = useMemo(() => {
+    const map = {};
+    transactions.forEach((t) => {
+      if (!t.bank || t.bank === 'Manual') return;
+      const a = (map[t.bank] = map[t.bank] || { bank: t.bank, count: 0, last: 0 });
+      a.count += 1;
+      a.last = Math.max(a.last, t.date);
+    });
+    return Object.values(map).sort((a, b) => b.last - a.last);
+  }, [transactions]);
+
+  const since = useMemo(() => {
+    if (!transactions.length) return null;
+    const first = Math.min(...transactions.map((t) => t.date));
+    return new Date(first).toLocaleDateString('en-IN', { month: 'short' });
+  }, [transactions]);
+
+  const subtitle = [
+    `${accounts.length} bank${accounts.length === 1 ? '' : 's'} linked`,
+    since && `tracking since ${since}`,
+  ].filter(Boolean).join(' · ');
+
+  const handleSaveProfile = async () => {
+    if (!editName.trim()) {
+      Alert.alert('Error', 'Name cannot be empty.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateProfile(user, { displayName: editName.trim() });
+      setDisplayName(editName.trim());
+
+      // Save age and gender locally
+      const existing = await AsyncStorage.getItem('user_profile');
+      const profile = existing ? JSON.parse(existing) : {};
+      profile.age = editAge.trim();
+      profile.gender = editGender;
+      await AsyncStorage.setItem('user_profile', JSON.stringify(profile));
+
+      setShowEditModal(false);
     } catch (error) {
       Alert.alert('Error', error.message);
     } finally {
-      setLoading(false);
+      setSaving(false);
+    }
+  };
+
+  const openEditModal = () => {
+    setEditName(displayName);
+    // Reload latest profile data before opening
+    AsyncStorage.getItem('user_profile').then((data) => {
+      if (data) {
+        const profile = JSON.parse(data);
+        setEditAge(profile.age || '');
+        setEditGender(profile.gender || '');
+      }
+    });
+    setShowEditModal(true);
+  };
+
+  const handleExport = async () => {
+    const rows = [['date', 'type', 'amount', 'merchant', 'category', 'bank', 'notes']];
+    transactions.forEach((t) => {
+      rows.push([new Date(t.date).toISOString().slice(0, 10), t.type, t.amount, t.merchant || '', t.category, t.bank || 'Manual', t.notes || '']);
+    });
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    try {
+      await Share.share({ title: 'RupeeTrail export', message: csv });
+    } catch (error) {
+      Alert.alert('Export failed', error.message);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Profile</Text>
-      </View>
-
-      <View style={styles.content}>
-        <View style={styles.avatarContainer}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {(displayName || user?.email || 'U')[0].toUpperCase()}
-            </Text>
+    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <View style={styles.header}>
+          <View style={[styles.avatar, { backgroundColor: colors.ink }]}>
+            <Text style={[styles.avatarText, { color: colors.onInk }]}>{initials(displayName || user?.email || 'U')}</Text>
           </View>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.label}>Display Name</Text>
-          {isEditing ? (
-            <TextInput
-              style={styles.input}
-              value={displayName}
-              onChangeText={setDisplayName}
-              placeholder="Enter your name"
-              placeholderTextColor={colors.textMuted}
-              autoFocus
-            />
-          ) : (
-            <Text style={styles.value}>{user?.displayName || 'Not set'}</Text>
-          )}
-
-          <Text style={[styles.label, { marginTop: 20 }]}>Email Address</Text>
-          <Text style={styles.value}>{user?.email}</Text>
-        </View>
-
-        <View style={styles.actions}>
-          {isEditing ? (
-            <Pressable style={styles.primaryBtn} onPress={handleSave} disabled={loading}>
-              {loading ? <ActivityIndicator color={colors.bg} /> : <Text style={styles.primaryBtnText}>Save Changes</Text>}
-            </Pressable>
-          ) : (
-            <Pressable style={styles.secondaryBtn} onPress={() => setIsEditing(true)}>
-              <Ionicons name="pencil" size={18} color={colors.text} style={{ marginRight: 8 }} />
-              <Text style={styles.secondaryBtnText}>Edit Profile</Text>
-            </Pressable>
-          )}
-
-          <Pressable style={styles.dangerBtn} onPress={logout}>
-            <Ionicons name="log-out-outline" size={20} color={colors.danger} style={{ marginRight: 8 }} />
-            <Text style={styles.dangerBtnText}>Sign Out</Text>
+          <View style={{ flex: 1, marginLeft: 16 }}>
+            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>{displayName || 'You'}</Text>
+            <Text style={[styles.sub, { color: colors.textMuted }]}>{subtitle}</Text>
+          </View>
+          <Pressable
+            style={[styles.editBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+            onPress={openEditModal}
+          >
+            <Ionicons name="pencil-outline" size={20} color={colors.text} />
           </Pressable>
         </View>
-      </View>
+
+        <SectionLabel>Accounts</SectionLabel>
+        <Card style={styles.group}>
+          {accounts.map((a) => (
+            <Row key={a.bank}>
+              <View style={[styles.bankBadge, { backgroundColor: isDarkMode ? colors.surfaceAlt : '#E2EDF5' }]}>
+                <Text style={[styles.bankBadgeText, { color: isDarkMode ? colors.text : '#2C5F86' }]}>{a.bank.slice(0, 2).toUpperCase()}</Text>
+              </View>
+              <View style={{ flex: 1, marginLeft: 14 }}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>{a.bank}</Text>
+                <Text style={[styles.rowSub, { color: colors.textMuted }]}>
+                  {a.count} transactions · last {dayLabel(a.last).toLowerCase()}
+                </Text>
+              </View>
+              <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
+            </Row>
+          ))}
+          <Row last onPress={() => navigation.navigate('Permission')}>
+            <Text style={[styles.linkText, { color: colors.primary }]}>+ {accounts.length ? 'Link another account' : 'Scan SMS for bank accounts'}</Text>
+          </Row>
+        </Card>
+
+        <SectionLabel>Import</SectionLabel>
+        <Card style={styles.group}>
+          <Row last={!showImport} onPress={() => setShowImport((v) => !v)}>
+            <View style={styles.flex}>
+              <Text style={[styles.rowLabel, { color: colors.text }]}>Import transactions</Text>
+              <Text style={[styles.rowSub, { color: colors.textMuted }]}>No SMS? Bring in a statement or screenshots</Text>
+            </View>
+            <Ionicons name={showImport ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+          </Row>
+          {showImport && Object.entries(IMPORT_KINDS).map(([kind, k], i, arr) => (
+            <Row key={kind} last={i === arr.length - 1} onPress={() => { setShowImport(false); navigation.navigate('Import', { kind }); }}>
+              <Ionicons
+                name={{ sheet: 'document-text-outline', pdf: 'document-outline', screenshot: 'image-outline' }[kind]}
+                size={20}
+                color={colors.primary}
+                style={{ marginRight: 14 }}
+              />
+              <View style={styles.flex}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>{k.title}</Text>
+                <Text style={[styles.rowSub, { color: colors.textMuted }]}>{k.hint}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+            </Row>
+          ))}
+        </Card>
+
+        <SectionLabel>Preferences</SectionLabel>
+        <Card style={styles.group}>
+          <Row onPress={() => setShowCurrency(true)}>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Currency</Text>
+            <Value chevron>{`${currency} ${CURRENCIES.find((c) => c.code === currency)?.symbol.trim()}`}</Value>
+          </Row>
+          <Row onPress={() => setShowCategories(true)}>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Categories</Text>
+            <Value chevron>{String(categories.length)}</Value>
+          </Row>
+          <Row onPress={toggleTheme}>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Appearance</Text>
+            <Value chevron>{isDarkMode ? 'Dark' : 'Light'}</Value>
+          </Row>
+          <Row>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Spending alerts</Text>
+            <Toggle value={spendingAlerts} onChange={setSpendingAlerts} />
+          </Row>
+          <Row last>
+            <View style={styles.flex}>
+              <Text style={[styles.rowLabel, { color: colors.text }]}>Weekly digest</Text>
+              <Text style={[styles.rowSub, { color: colors.textMuted }]}>A Sunday summary of your week</Text>
+            </View>
+            <Toggle value={weeklyDigest} onChange={handleDigestToggle} />
+          </Row>
+        </Card>
+
+        <SectionLabel>Security</SectionLabel>
+        <Card style={styles.group}>
+          <Row onPress={() => Alert.alert('App lock', 'Coming soon.')}>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>App lock</Text>
+            <Value chevron>Off</Value>
+          </Row>
+          <Row last onPress={handleExport}>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Export my data</Text>
+            <Value chevron />
+          </Row>
+        </Card>
+
+        <SectionLabel>About</SectionLabel>
+        <Card style={styles.group}>
+          <Row last onPress={updateState === 'checking' ? undefined : handleCheckUpdate}>
+            <View style={styles.flex}>
+              <Text style={[styles.rowLabel, { color: colors.text }]}>App update</Text>
+              <Text style={[styles.rowSub, { color: colors.textMuted }]}>{currentVersionLabel(APP_VERSION)}</Text>
+            </View>
+            {updateState === 'checking'
+              ? <ActivityIndicator color={colors.textMuted} />
+              : <Text style={[styles.value, { color: updateState === 'downloaded' ? colors.primary : colors.textMuted }]}>{updateValue}</Text>}
+          </Row>
+        </Card>
+
+        <Pressable onPress={logout} style={styles.signOut}>
+          <Text style={[styles.signOutText, { color: colors.danger }]}>Sign out</Text>
+        </Pressable>
+        <Text style={[styles.email, { color: colors.textFaint }]}>{user?.email || ''}</Text>
+      </ScrollView>
+
+      <Modal visible={showEditModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Edit profile</Text>
+
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Name</Text>
+            <TextInput
+              style={[styles.modalInput, { color: colors.text, backgroundColor: colors.bg, borderColor: colors.border }]}
+              value={editName}
+              onChangeText={setEditName}
+              placeholder="Enter your name"
+              placeholderTextColor={colors.textFaint}
+              autoFocus
+            />
+
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Age</Text>
+            <TextInput
+              style={[styles.modalInput, { color: colors.text, backgroundColor: colors.bg, borderColor: colors.border }]}
+              value={editAge}
+              onChangeText={setEditAge}
+              placeholder="Optional"
+              placeholderTextColor={colors.textFaint}
+              keyboardType="number-pad"
+            />
+
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Gender</Text>
+            <Segmented options={GENDER_OPTIONS} value={editGender} onChange={setEditGender} />
+
+            <View style={[styles.modalActions, { marginTop: 20 }]}>
+              <Pressable style={styles.modalBtn} onPress={() => setShowEditModal(false)}>
+                <Text style={[styles.modalBtnText, { color: colors.textMuted }]}>Cancel</Text>
+              </Pressable>
+              <Pressable style={[styles.modalBtn, { backgroundColor: colors.primary }]} onPress={handleSaveProfile} disabled={saving}>
+                <Text style={[styles.modalBtnText, { color: colors.onPrimary }]}>{saving ? 'Saving…' : 'Save'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showCurrency} transparent animationType="fade" onRequestClose={() => setShowCurrency(false)}>
+        <Pressable style={styles.modalOverlay} onPress={() => setShowCurrency(false)}>
+          <Pressable style={[styles.modalContent, { backgroundColor: colors.surface }]} onPress={() => {}}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Currency</Text>
+            <Text style={[styles.modalNote, { color: colors.textMuted }]}>Changes the symbol and number format. Amounts aren't converted.</Text>
+            {CURRENCIES.map((c, i) => (
+              <Row key={c.code} last={i === CURRENCIES.length - 1} onPress={() => { setCurrency(c.code); setShowCurrency(false); }}>
+                <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>{c.code}  {c.symbol.trim()}</Text>
+                {c.code === currency && <Ionicons name="checkmark" size={20} color={colors.primary} />}
+              </Row>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={showCategories} transparent animationType="slide" onRequestClose={() => setShowCategories(false)}>
+        <View style={[styles.modalOverlay, { justifyContent: 'flex-end', padding: 0 }]}>
+          <View style={[styles.sheet, { backgroundColor: colors.surface }]}>
+            <View style={[styles.rowBetween, { marginBottom: 12 }]}>
+              <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 0 }]}>Categories</Text>
+              <Pressable onPress={() => setShowCategories(false)}>
+                <Text style={[styles.linkText, { color: colors.primary }]}>Done</Text>
+              </Pressable>
+            </View>
+            <View style={styles.addRow}>
+              <TextInput
+                style={[styles.modalInput, styles.flex, { marginBottom: 0, color: colors.text, backgroundColor: colors.bg, borderColor: colors.border }]}
+                value={newCategory}
+                onChangeText={setNewCategory}
+                placeholder="New category"
+                placeholderTextColor={colors.textFaint}
+                onSubmitEditing={handleAddCategory}
+              />
+              <Pressable style={[styles.modalBtn, { backgroundColor: colors.primary, marginLeft: 8 }]} onPress={handleAddCategory}>
+                <Text style={[styles.modalBtnText, { color: colors.onPrimary }]}>Add</Text>
+              </Pressable>
+            </View>
+            <ScrollView style={{ maxHeight: 380 }}>
+              {categories.map((c, i) => (
+                <Row key={c} last={i === categories.length - 1}>
+                  <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>{c}</Text>
+                  <Pressable onPress={() => handleRemoveCategory(c)} hitSlop={10}>
+                    <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                  </Pressable>
+                </Row>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+function SectionLabel({ children }) {
+  const { colors } = useTheme();
+  return <Text style={[styles.sectionLabel, { color: colors.text }]}>{children}</Text>;
+}
+
+function Row({ children, onPress, last }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [styles.row, !last && { borderBottomWidth: 1, borderBottomColor: colors.border }, pressed && { opacity: 0.6 }]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+function Value({ children, chevron }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      {children ? <Text style={[styles.value, { color: colors.textMuted }]}>{children}</Text> : null}
+      {chevron && <Ionicons name="chevron-forward" size={16} color={colors.textMuted} style={{ marginLeft: 4 }} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    paddingHorizontal: 20, paddingTop: 60, paddingBottom: 20,
-  },
-  headerTitle: { color: colors.text, fontSize: 28, fontWeight: '800' },
-  content: { padding: 20 },
-  avatarContainer: { alignItems: 'center', marginBottom: 30 },
-  avatar: {
-    width: 100, height: 100, borderRadius: 50,
-    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
-    shadowColor: colors.primary, shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3, shadowRadius: 10, elevation: 5,
-  },
-  avatarText: { fontSize: 40, fontWeight: 'bold', color: colors.bg },
-  card: {
-    backgroundColor: colors.surface, padding: 20, borderRadius: 20,
-    borderWidth: 1, borderColor: colors.border, marginBottom: 30,
-  },
-  label: { color: colors.textMuted, fontSize: 13, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
-  value: { color: colors.text, fontSize: 18, fontWeight: '600' },
-  input: {
-    color: colors.text, fontSize: 18, fontWeight: '600',
-    borderBottomWidth: 1, borderBottomColor: colors.primary, paddingBottom: 4,
-  },
-  actions: { gap: 16 },
-  primaryBtn: {
-    backgroundColor: colors.text, paddingVertical: 16, borderRadius: 16, alignItems: 'center',
-  },
-  primaryBtnText: { color: colors.bg, fontSize: 16, fontWeight: '700' },
-  secondaryBtn: {
-    backgroundColor: colors.surface, paddingVertical: 16, borderRadius: 16,
-    borderWidth: 1, borderColor: colors.border, flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
-  },
-  secondaryBtnText: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  dangerBtn: {
-    flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
-    paddingVertical: 16, marginTop: 10,
-  },
-  dangerBtnText: { color: colors.danger, fontSize: 16, fontWeight: '600' },
+  container: { flex: 1 },
+  scroll: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  flex: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  avatar: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: fonts.serif, fontSize: 26 },
+  name: { fontFamily: fonts.serif, fontSize: 30, letterSpacing: -0.5 },
+  sub: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 19, marginTop: 2 },
+  editBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginLeft: 12 },
+  sectionLabel: { fontFamily: fonts.sansSemi, fontSize: 15, marginTop: 24, marginBottom: 10 },
+  group: { paddingVertical: 0, paddingHorizontal: 18 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 14 },
+  rowLabel: { fontFamily: fonts.sans, fontSize: 16 },
+  rowSub: { fontFamily: fonts.sans, fontSize: 13, marginTop: 2 },
+  value: { fontFamily: fonts.sans, fontSize: 15 },
+  linkText: { fontFamily: fonts.sansMedium, fontSize: 16 },
+  bankBadge: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  bankBadgeText: { fontFamily: fonts.sansSemi, fontSize: 13 },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
+  signOut: { alignItems: 'center', paddingVertical: 16, marginTop: 24 },
+  signOutText: { fontFamily: fonts.sansMedium, fontSize: 16 },
+  email: { fontFamily: fonts.sans, fontSize: 12, textAlign: 'center' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  modalContent: { width: '100%', maxWidth: 400, borderRadius: 24, padding: 24 },
+  modalTitle: { fontFamily: fonts.serif, fontSize: 26, marginBottom: 16 },
+  modalNote: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18, marginTop: -8, marginBottom: 8 },
+  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, paddingBottom: 40, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  addRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  modalInput: { borderWidth: 1, borderRadius: 14, padding: 14, fontFamily: fonts.sans, fontSize: 16, marginBottom: 12 },
+  fieldLabel: { fontFamily: fonts.sansSemi, fontSize: 13, marginBottom: 6 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  modalBtn: { paddingVertical: 12, paddingHorizontal: 20, borderRadius: 14 },
+  modalBtnText: { fontFamily: fonts.sansSemi, fontSize: 15 },
 });

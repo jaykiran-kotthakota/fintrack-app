@@ -1,234 +1,157 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, SectionList, RefreshControl, Pressable, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, SectionList, RefreshControl, TextInput, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, categoryColors } from '../theme/colors';
-import { categoryIcons } from '../theme/categoryIcons';
-import { fetchTransactions } from '../services/firebase';
-import FAB from '../components/FAB';
+import { useTheme } from '../theme/ThemeContext';
+import { fonts } from '../theme/fonts';
+import { useTransactions } from '../services/useTransactions';
+import { getAllCategories, subscribeCategoryChanges } from '../services/categories';
+import { Chip, Segmented, ScreenTitle, TxRow } from '../components/ui';
+import { dayHeader, dayKey, formatINR, monthKey, monthName } from '../utils/format';
 
-function monthKey(date) {
-  const d = new Date(date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
+const TYPE_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'debit', label: 'Spent' },
+  { value: 'credit', label: 'Received' },
+];
 
-function monthLabel(key) {
-  const [year, month] = key.split('-').map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-}
-
-function Row({ item, navigation }) {
-  const isDebit = item.type === 'debit';
-  const dateStr = new Date(item.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-  const iconColor = categoryColors[item.category] || colors.textMuted;
-  return (
-    <Pressable style={styles.row} onPress={() => navigation.navigate('TransactionDetails', { transaction: item })}>
-      <View style={[styles.iconBadge, { backgroundColor: iconColor + '22' }]}>
-        <Ionicons name={categoryIcons[item.category] || 'ellipsis-horizontal-outline'} size={18} color={iconColor} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.merchant}>{item.merchant}</Text>
-        <Text style={styles.category}>{item.category} · {item.bank || 'Manual'} · {dateStr}</Text>
-      </View>
-      <Text style={[styles.amount, { color: isDebit ? colors.danger : colors.success }]}>
-        {isDebit ? '-' : '+'}₹{item.amount.toLocaleString('en-IN')}
-      </Text>
-    </Pressable>
-  );
-}
-
-function SectionHeader({ section }) {
-  const spent = section.data.filter((t) => t.type === 'debit').reduce((s, t) => s + t.amount, 0);
-  return (
-    <View style={styles.sectionHeader}>
-      <Text style={styles.sectionTitle}>{section.title}</Text>
-      <Text style={styles.sectionTotal}>₹{spent.toLocaleString('en-IN')} spent</Text>
-    </View>
-  );
-}
-
-export default function TransactionsScreen({ navigation }) {
-  const [transactions, setTransactions] = useState([]);
-  const [refreshing, setRefreshing] = useState(false);
-  const [typeFilter, setTypeFilter] = useState('all'); // all | debit | credit
+export default function TransactionsScreen({ navigation, route }) {
+  const { colors } = useTheme();
+  const { transactions, refreshing, loaded, reload } = useTransactions(navigation);
+  const [typeFilter, setTypeFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState(null);
-  const [monthFilter, setMonthFilter] = useState('all');
+  const [monthFilter, setMonthFilter] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [syncedCategories, setSyncedCategories] = useState([]);
 
-  const load = async () => {
-    setRefreshing(true);
-    try {
-      setTransactions(await fetchTransactions());
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
+  // Other screens can deep-link into a category (e.g. Insights → "Review transfers")
   useEffect(() => {
-    const unsub = navigation.addListener('focus', load);
-    return unsub;
-  }, [navigation]);
+    if (route.params?.category) {
+      setCategoryFilter(route.params.category);
+      setTypeFilter('debit');
+      navigation.setParams({ category: undefined });
+    }
+  }, [route.params?.category]);
 
-  const categoriesInUse = useMemo(
-    () => Array.from(new Set(transactions.map((t) => t.category))).sort(),
+  // Keep categories in sync with Profile edits
+  useEffect(() => {
+    getAllCategories().then(setSyncedCategories);
+    const unsubscribe = subscribeCategoryChanges(setSyncedCategories);
+    return unsubscribe;
+  }, []);
+
+  // Merge synced categories with any categories found in transactions
+  const categoriesInUse = useMemo(() => {
+    const fromTx = transactions.map((t) => t.category);
+    return Array.from(new Set([...syncedCategories, ...fromTx])).sort();
+  }, [transactions, syncedCategories]);
+
+  const monthsInUse = useMemo(
+    () => Array.from(new Set(transactions.map((t) => monthKey(t.date)))).sort().reverse(),
     [transactions]
   );
 
-  const availableMonths = useMemo(() => {
-    const keys = new Set(transactions.map((t) => monthKey(t.date)));
-    return Array.from(keys).sort().reverse();
-  }, [transactions]);
-
   const filtered = useMemo(() => {
-    return transactions.filter((t) => {
-      if (typeFilter !== 'all' && t.type !== typeFilter) return false;
-      if (categoryFilter && t.category !== categoryFilter) return false;
-      if (monthFilter !== 'all' && monthKey(t.date) !== monthFilter) return false;
-      return true;
-    });
-  }, [transactions, typeFilter, categoryFilter, monthFilter]);
+    let list = transactions;
+    if (monthFilter) list = list.filter((t) => monthKey(t.date) === monthFilter);
+    if (typeFilter !== 'all') list = list.filter((t) => t.type === typeFilter);
+    if (categoryFilter) list = list.filter((t) => t.category === categoryFilter);
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((t) =>
+        (t.merchant || '').toLowerCase().includes(q) ||
+        (t.category || '').toLowerCase().includes(q) ||
+        (t.bank || '').toLowerCase().includes(q) ||
+        (t.notes || '').toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [transactions, monthFilter, typeFilter, categoryFilter, searchQuery]);
 
+  // Group by day, newest first, with a net total per day
   const sections = useMemo(() => {
     const groups = {};
     filtered.forEach((t) => {
-      const key = monthKey(t.date);
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(t);
+      const key = dayKey(t.date);
+      (groups[key] = groups[key] || []).push(t);
     });
     return Object.keys(groups)
-      .sort()
-      .reverse()
-      .map((key) => ({ title: monthLabel(key), data: groups[key].sort((a, b) => b.date - a.date) }));
+      .sort((a, b) => b - a)
+      .map((key) => {
+        const data = groups[key].sort((a, b) => b.date - a.date);
+        const net = data.reduce((s, t) => s + (t.type === 'credit' ? t.amount : -t.amount), 0);
+        return { title: dayHeader(data[0].date), net, data };
+      });
   }, [filtered]);
 
-  return (
-    <View style={styles.container}>
-      <View style={styles.filterBar}>
-        <Pressable
-          style={[styles.typeChip, typeFilter === 'all' && styles.typeChipActive]}
-          onPress={() => setTypeFilter('all')}
-        >
-          <Text style={[styles.typeChipText, typeFilter === 'all' && styles.typeChipTextActive]}>All</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.typeChip, typeFilter === 'debit' && styles.typeChipActiveSpend]}
-          onPress={() => setTypeFilter('debit')}
-        >
-          <Text style={[styles.typeChipText, typeFilter === 'debit' && styles.typeChipTextActive]}>Spent</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.typeChip, typeFilter === 'credit' && styles.typeChipActiveReceive]}
-          onPress={() => setTypeFilter('credit')}
-        >
-          <Text style={[styles.typeChipText, typeFilter === 'credit' && styles.typeChipTextActive]}>Received</Text>
-        </Pressable>
+  const header = (
+    <View>
+      <ScreenTitle>Activity</ScreenTitle>
+      <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Ionicons name="search" size={20} color={colors.textMuted} />
+        <TextInput
+          style={[styles.searchInput, { color: colors.text }]}
+          placeholder="Search people, shops, banks"
+          placeholderTextColor={colors.textMuted}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
       </View>
+      <Segmented options={TYPE_OPTIONS} value={typeFilter} onChange={setTypeFilter} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.chips, { marginBottom: 0 }]}>
+        <Chip label="All months" active={!monthFilter} onPress={() => setMonthFilter(null)} />
+        {monthsInUse.map((m) => (
+          <Chip key={m} label={monthName(m)} active={m === monthFilter} onPress={() => setMonthFilter(m)} />
+        ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.chips, { marginTop: 10 }]}>
+        <Chip label="All categories" active={!categoryFilter} onPress={() => setCategoryFilter(null)} />
+        {categoriesInUse.map((cat) => (
+          <Chip key={cat} label={cat} active={cat === categoryFilter} onPress={() => setCategoryFilter(cat)} />
+        ))}
+      </ScrollView>
+    </View>
+  );
 
-      {categoriesInUse.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryFilterRow}>
-          <Pressable
-            style={[styles.catChip, !categoryFilter && styles.catChipActive]}
-            onPress={() => setCategoryFilter(null)}
-          >
-            <Text style={[styles.catChipText, !categoryFilter && styles.catChipTextActive]}>All categories</Text>
-          </Pressable>
-          {categoriesInUse.map((cat) => {
-            const active = cat === categoryFilter;
-            return (
-              <Pressable
-                key={cat}
-                style={[styles.catChip, active && styles.catChipActive]}
-                onPress={() => setCategoryFilter(active ? null : cat)}
-              >
-                <Ionicons
-                  name={categoryIcons[cat] || 'ellipsis-horizontal-outline'}
-                  size={14}
-                  color={active ? colors.bg : colors.textMuted}
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={[styles.catChipText, active && styles.catChipTextActive]}>{cat}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      )}
-
-      {availableMonths.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.monthFilterRow}>
-          <Pressable
-            style={[styles.monthChip, monthFilter === 'all' && styles.monthChipActive]}
-            onPress={() => setMonthFilter('all')}
-          >
-            <Text style={[styles.monthChipText, monthFilter === 'all' && styles.monthChipTextActive]}>All Time</Text>
-          </Pressable>
-          {availableMonths.map((key) => {
-            const active = key === monthFilter;
-            return (
-              <Pressable
-                key={key}
-                style={[styles.monthChip, active && styles.monthChipActive]}
-                onPress={() => setMonthFilter(key)}
-              >
-                <Text style={[styles.monthChipText, active && styles.monthChipTextActive]}>{monthLabel(key)}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      )}
-
+  return (
+    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
       <SectionList
         sections={sections}
-        keyExtractor={(item, i) => `${item.id || item.date}-${i}`}
-        renderItem={({ item }) => <Row item={item} navigation={navigation} />}
-        renderSectionHeader={({ section }) => <SectionHeader section={section} />}
-        stickySectionHeadersEnabled
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} tintColor={colors.primary} />}
-        ListEmptyComponent={<Text style={styles.empty}>No transactions match this filter.</Text>}
-        contentContainerStyle={{ padding: 16, paddingBottom: 160 }}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={header}
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>{section.title}</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
+              {section.net < 0 ? '−' : '+'}{formatINR(section.net)}
+            </Text>
+          </View>
+        )}
+        renderItem={({ item, index, section }) => (
+          <TxRow
+            tx={item}
+            decimals={2}
+            meta={`${item.category} · ${item.bank || 'Manual'}${item.notes ? ` · ${item.notes}` : ''}`}
+            last={index === section.data.length - 1}
+            onPress={() => navigation.navigate('TransactionDetails', { transaction: item })}
+          />
+        )}
+        contentContainerStyle={styles.list}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
+        ListEmptyComponent={loaded && <Text style={[styles.empty, { color: colors.textMuted }]}>No transactions match.</Text>}
       />
-
-      <FAB onPress={() => navigation.navigate('AddTransaction')} />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg },
-  filterBar: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 12, gap: 10 },
-  typeChip: { paddingVertical: 10, paddingHorizontal: 20, borderRadius: 24, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  typeChipActive: { backgroundColor: colors.textMuted, borderColor: colors.textMuted },
-  typeChipActiveSpend: { backgroundColor: colors.danger, borderColor: colors.danger },
-  typeChipActiveReceive: { backgroundColor: colors.success, borderColor: colors.success },
-  typeChipText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  typeChipTextActive: { color: colors.bg },
-  categoryFilterRow: { paddingHorizontal: 16, marginTop: 14, maxHeight: 44 },
-  catChip: {
-    flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 16, borderRadius: 20,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, marginRight: 10,
-  },
-  catChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  catChipText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  catChipTextActive: { color: colors.bg },
-  monthFilterRow: { paddingHorizontal: 16, marginTop: 14, maxHeight: 40, marginBottom: 8 },
-  monthChip: {
-    paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: colors.surface,
-    borderWidth: 1, borderColor: colors.border, marginRight: 10, justifyContent: 'center'
-  },
-  monthChipActive: { backgroundColor: colors.text, borderColor: colors.text },
-  monthChipText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  monthChipTextActive: { color: colors.bg },
-  sectionHeader: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    backgroundColor: colors.bg, paddingVertical: 10,
-  },
-  sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  sectionTotal: { color: colors.textMuted, fontSize: 13 },
-  row: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface,
-    borderRadius: 16, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: colors.border,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 2,
-  },
-  iconBadge: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  merchant: { color: colors.text, fontSize: 15, fontWeight: '600' },
-  category: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
-  amount: { fontSize: 15, fontWeight: '700' },
-  empty: { color: colors.textMuted, textAlign: 'center', marginTop: 40 },
+  container: { flex: 1 },
+  list: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 32, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  search: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 16 },
+  searchInput: { flex: 1, marginLeft: 10, fontFamily: fonts.sans, fontSize: 16, padding: 0, outlineStyle: 'none' },
+  chips: { marginTop: 16, marginBottom: 8, flexGrow: 0 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 20, paddingBottom: 4 },
+  sectionTitle: { fontFamily: fonts.sansSemi, fontSize: 13, letterSpacing: 1 },
+  empty: { fontFamily: fonts.sans, textAlign: 'center', marginTop: 40 },
 });

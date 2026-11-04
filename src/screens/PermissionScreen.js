@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Alert, Platform } from 'react-native';
-import { colors } from '../theme/colors';
+import { View, Text, StyleSheet, Pressable, Alert, Platform, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTheme } from '../theme/ThemeContext';
+import { fonts } from '../theme/fonts';
+import { Avatar } from '../components/ui';
 import { requestSmsPermission, readRecentSms } from '../services/smsReader';
 import { parseSmsBatch } from '../utils/smsParser';
 import { categorizeBatch } from '../utils/categorizer';
 import { syncTransactions } from '../services/firebase';
 
 export default function PermissionScreen({ navigation }) {
+  const { colors } = useTheme();
   const [loading, setLoading] = useState(false);
 
   const handleScan = async () => {
@@ -20,24 +24,24 @@ export default function PermissionScreen({ navigation }) {
     try {
       const granted = await requestSmsPermission();
       if (!granted) {
-        Alert.alert('Permission needed', 'FinTrack can\'t auto-detect transactions without SMS access.');
+        Alert.alert('Permission needed', 'RupeeTrail can\'t auto-detect transactions without SMS access.');
         setLoading(false);
         return;
       }
       const rawSms = await readRecentSms(90);
       const parsed = parseSmsBatch(rawSms);
       const categorized = categorizeBatch(parsed);
-      
+
       console.log('Syncing to Firebase...');
-      
+
       // Add a timeout so it doesn't hang forever if Firestore is unreachable
       const syncPromise = syncTransactions(categorized);
-      const timeoutPromise = new Promise((_, reject) => 
+      const timeoutPromise = new Promise((_, reject) =>
         setTimeout(() => reject(new Error('Firebase sync timed out. Have you created the Firestore Database in your Firebase Console?')), 15000)
       );
-      
+
       await Promise.race([syncPromise, timeoutPromise]);
-      
+
       console.log('Sync complete, navigating to Main');
       navigation.replace('Main');
     } catch (err) {
@@ -48,29 +52,63 @@ export default function PermissionScreen({ navigation }) {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Welcome to FinTrack</Text>
-      <Text style={styles.body}>
-        FinTrack scans your bank & UPI SMS on-device to automatically log and
-        categorize transactions — no manual entry needed. This only works on
-        Android, and nothing leaves your phone except your own Firebase
-        project.
-      </Text>
-      <Pressable style={styles.button} onPress={handleScan} disabled={loading}>
-        <Text style={styles.buttonText}>{loading ? 'Scanning…' : 'Scan my SMS'}</Text>
-      </Pressable>
-      <Pressable onPress={() => navigation.replace('Main')}>
-        <Text style={styles.skip}>Skip, I'll add transactions manually</Text>
-      </Pressable>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Text style={[styles.wordmark, { color: colors.text }]}>RupeeTrail</Text>
+
+        <View style={styles.preview}>
+          <SampleCard name="Sangama Bakery" category="Food & Dining" amount="−₹155" style={{ transform: [{ rotate: '-2deg' }] }} />
+          <SampleCard name="Anowar Hussain" category="Transfer" amount="−₹60" style={{ marginLeft: 48, marginTop: -6, transform: [{ rotate: '1.5deg' }] }} />
+        </View>
+
+        <Text style={[styles.headline, { color: colors.text }]}>Know where every rupee goes.</Text>
+        <Text style={[styles.body, { color: colors.textMuted }]}>
+          RupeeTrail reads your bank and UPI SMS on this phone and sorts each payment for you.
+          Nothing leaves your device except your own Firebase project.
+        </Text>
+
+        <View style={{ flex: 1 }} />
+
+        <Pressable
+          style={({ pressed }) => [styles.button, { backgroundColor: colors.primary }, (pressed || loading) && { opacity: 0.85 }]}
+          onPress={handleScan}
+          disabled={loading}
+        >
+          <Text style={[styles.buttonText, { color: colors.onPrimary }]}>{loading ? 'Scanning…' : 'Scan my SMS'}</Text>
+        </Pressable>
+        <Pressable onPress={() => navigation.replace('Main')} style={styles.skipBtn}>
+          <Text style={[styles.skip, { color: colors.text }]}>I'll add transactions myself</Text>
+        </Pressable>
+        <Text style={[styles.note, { color: colors.textMuted }]}>Android only</Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function SampleCard({ name, category, amount, style }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.sample, { backgroundColor: colors.surface, borderColor: colors.border }, style]}>
+      <Avatar name={name} category={category} size={34} />
+      <Text style={[styles.sampleName, { color: colors.text }]}>{name}</Text>
+      <Text style={[styles.sampleAmount, { color: colors.text }]}>{amount}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg, padding: 24, justifyContent: 'center' },
-  title: { color: colors.text, fontSize: 28, fontWeight: '700', marginBottom: 12 },
-  body: { color: colors.textMuted, fontSize: 15, lineHeight: 22, marginBottom: 32 },
-  button: { backgroundColor: colors.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
-  buttonText: { color: colors.bg, fontSize: 16, fontWeight: '700' },
-  skip: { color: colors.textMuted, textAlign: 'center', marginTop: 20 },
+  container: { flex: 1 },
+  scroll: { flexGrow: 1, paddingHorizontal: 28, paddingTop: 32, paddingBottom: 24, maxWidth: 520, width: '100%', alignSelf: 'center' },
+  wordmark: { fontFamily: fonts.serif, fontSize: 24 },
+  preview: { marginTop: 72, marginBottom: 32 },
+  sample: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 14 },
+  sampleName: { flex: 1, fontFamily: fonts.sansMedium, fontSize: 15, marginLeft: 12 },
+  sampleAmount: { fontFamily: fonts.sans, fontSize: 15 },
+  headline: { fontFamily: fonts.serif, fontSize: 46, lineHeight: 50, letterSpacing: -1 },
+  body: { fontFamily: fonts.sans, fontSize: 16, lineHeight: 24, marginTop: 16, marginBottom: 32 },
+  button: { borderRadius: 18, paddingVertical: 18, alignItems: 'center' },
+  buttonText: { fontFamily: fonts.sansBold, fontSize: 16 },
+  skipBtn: { paddingVertical: 16, alignItems: 'center' },
+  skip: { fontFamily: fonts.sans, fontSize: 15 },
+  note: { fontFamily: fonts.sans, fontSize: 12, textAlign: 'center' },
 });

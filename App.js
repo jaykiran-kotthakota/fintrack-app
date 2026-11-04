@@ -1,155 +1,316 @@
 import React, { useEffect, useState } from 'react';
-import { View, Platform, StyleSheet } from 'react-native';
+import { View, Platform, StyleSheet, useWindowDimensions, Pressable, Text } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { NavigationContainer, DarkTheme } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFonts } from 'expo-font';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors } from './src/theme/colors';
 import PermissionScreen from './src/screens/PermissionScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import TransactionsScreen from './src/screens/TransactionsScreen';
+import InsightsScreen from './src/screens/InsightsScreen';
+import ProfileScreen from './src/screens/ProfileScreen';
 import AddTransactionScreen from './src/screens/AddTransactionScreen';
 import TransactionDetailsScreen from './src/screens/TransactionDetailsScreen';
-import ProfileScreen from './src/screens/ProfileScreen';
 import LoginScreen from './src/screens/LoginScreen';
-import { flushPendingWrites, subscribeAuth } from './src/services/firebase';
+import LandingScreen from './src/screens/LandingScreen';
+import OnboardingScreen from './src/screens/OnboardingScreen';
+import ImportScreen from './src/screens/ImportScreen';
+import NotificationsScreen from './src/screens/NotificationsScreen';
+import { subscribeAuth } from './src/services/firebase';
+import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { fontAssets, fonts } from './src/theme/fonts';
+import { NetworkProvider } from './src/services/networkMonitor';
+import OfflineBanner from './src/components/OfflineBanner';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const navTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.bg,
-    card: colors.surface,
-    primary: colors.primary,
-    text: colors.text,
-    border: colors.border,
-  },
+const TABS = {
+  Dashboard: { label: 'Home', active: 'home', inactive: 'home-outline' },
+  Transactions: { label: 'Activity', active: 'list', inactive: 'list-outline' },
+  Insights: { label: 'Insights', active: 'bar-chart', inactive: 'bar-chart-outline' },
+  Profile: { label: 'Profile', active: 'person', inactive: 'person-outline' },
 };
 
-const TAB_ICONS = {
-  Dashboard: { active: 'home', inactive: 'home-outline' },
-  Transactions: { active: 'list', inactive: 'list-outline' },
-  Profile: { active: 'person', inactive: 'person-outline' },
+function useTabPress(state, navigation) {
+  return (route, index) => {
+    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (state.index !== index && !event.defaultPrevented) {
+      navigation.navigate(route.name);
+    }
+  };
+}
+
+const AddButton = ({ onPress }) => {
+  const { colors } = useTheme();
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.addBtn, { backgroundColor: colors.primary }, pressed && { opacity: 0.85 }]}>
+      <Ionicons name="add" size={30} color={colors.onPrimary} />
+    </Pressable>
+  );
+};
+
+const MobileBottomTabs = ({ state, navigation }) => {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const onPress = useTabPress(state, navigation);
+
+  const renderTab = (route, index) => {
+    const isFocused = state.index === index;
+    const tab = TABS[route.name];
+    return (
+      <Pressable key={route.key} onPress={() => onPress(route, index)} style={styles.tabItem}>
+        <Ionicons name={isFocused ? tab.active : tab.inactive} size={24} color={isFocused ? colors.text : colors.textMuted} />
+        <Text style={[styles.tabLabel, { color: isFocused ? colors.text : colors.textMuted, fontFamily: isFocused ? fonts.sansSemi : fonts.sans }]}>
+          {tab.label}
+        </Text>
+      </Pressable>
+    );
+  };
+
+  return (
+    <View style={[styles.tabBar, { backgroundColor: colors.bg, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 10) }]}>
+      {state.routes.slice(0, 2).map((r, i) => renderTab(r, i))}
+      <View style={styles.tabItem}>
+        <AddButton onPress={() => navigation.navigate('AddTransaction')} />
+      </View>
+      {state.routes.slice(2).map((r, i) => renderTab(r, i + 2))}
+    </View>
+  );
+};
+
+const WebSidebar = ({ state, navigation }) => {
+  const { colors } = useTheme();
+  const onPress = useTabPress(state, navigation);
+
+  return (
+    <View style={[styles.sidebar, { backgroundColor: colors.bg, borderRightColor: colors.border }]}>
+      <Text style={[styles.sidebarTitle, { color: colors.text }]}>RupeeTrail</Text>
+      {state.routes.map((route, index) => {
+        const isFocused = state.index === index;
+        const tab = TABS[route.name];
+        return (
+          <Pressable
+            key={route.key}
+            onPress={() => onPress(route, index)}
+            style={[styles.sidebarLink, isFocused && { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <Ionicons name={isFocused ? tab.active : tab.inactive} size={20} color={isFocused ? colors.text : colors.textMuted} />
+            <Text style={[styles.sidebarLinkText, { color: isFocused ? colors.text : colors.textMuted, fontFamily: isFocused ? fonts.sansSemi : fonts.sans }]}>
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+      <Pressable
+        onPress={() => navigation.navigate('AddTransaction')}
+        style={[styles.sidebarAdd, { backgroundColor: colors.primary }]}
+      >
+        <Ionicons name="add" size={20} color={colors.onPrimary} />
+        <Text style={[styles.sidebarAddText, { color: colors.onPrimary }]}>Add transaction</Text>
+      </Pressable>
+    </View>
+  );
 };
 
 function MainTabs() {
+  const { width } = useWindowDimensions();
+  const isWebWide = Platform.OS === 'web' && width > 768;
+  const { colors } = useTheme();
+
   return (
     <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerStyle: { backgroundColor: colors.bg, elevation: 0, shadowOpacity: 0 },
-        headerTintColor: colors.text,
-        tabBarStyle: {
-          position: 'absolute',
-          bottom: 24,
-          left: 20,
-          right: 20,
-          elevation: 0,
-          backgroundColor: 'rgba(18, 42, 31, 0.85)',
-          borderRadius: 30,
-          height: 64,
-          paddingBottom: 0,
-          borderTopColor: 'transparent',
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.3,
-          shadowRadius: 15,
-        },
-        tabBarShowLabel: false,
-        tabBarActiveTintColor: colors.bg,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarIcon: ({ focused, color, size }) => {
-          const icons = TAB_ICONS[route.name];
-          if (focused) {
-            return (
-              <View style={{ backgroundColor: colors.primary, padding: 10, borderRadius: 20 }}>
-                <Ionicons name={icons.active} size={22} color={color} />
-              </View>
-            );
-          }
-          return <Ionicons name={icons.inactive} size={24} color={color} />;
-        },
-      })}
+      tabBar={(props) => isWebWide ? <WebSidebar {...props} /> : <MobileBottomTabs {...props} />}
+      screenOptions={{ headerShown: false }}
+      sceneContainerStyle={{
+        backgroundColor: colors.bg,
+        marginLeft: isWebWide ? 250 : 0
+      }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
       <Tab.Screen name="Transactions" component={TransactionsScreen} />
+      <Tab.Screen name="Insights" component={InsightsScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
 }
 
-export default function App() {
+function RootApp() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [onboardingDone, setOnboardingDone] = useState(true);
+  const [fontsLoaded] = useFonts(fontAssets);
+  const { colors, isDarkMode } = useTheme();
+
+  const navTheme = {
+    ...DefaultTheme,
+    colors: {
+      ...DefaultTheme.colors,
+      background: colors.bg,
+      card: colors.surface,
+      primary: colors.primary,
+      text: colors.text,
+      border: colors.border,
+    },
+  };
 
   useEffect(() => {
-    flushPendingWrites();
-    
-    const unsubscribe = subscribeAuth((u) => {
+    const unsubscribe = subscribeAuth(async (u) => {
       setUser(u);
+      if (u && !u.isAnonymous) {
+        const done = await AsyncStorage.getItem('onboarding_done');
+        setOnboardingDone(done === 'true');
+      }
       setLoading(false);
     });
-    
+
     return () => unsubscribe();
   }, []);
 
-  if (loading) {
+  if (loading || !fontsLoaded) {
     return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
   }
 
   // A user is fully authenticated if they exist and are NOT anonymous
   const isAuthenticated = user && !user.isAnonymous;
 
+  const appScreens = (
+    <>
+      <Stack.Screen name="Permission" component={PermissionScreen} />
+      <Stack.Screen name="Main" component={MainTabs} />
+      <Stack.Screen
+        name="AddTransaction"
+        component={AddTransactionScreen}
+        options={{ presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="Import"
+        component={ImportScreen}
+        options={{ presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="TransactionDetails"
+        component={TransactionDetailsScreen}
+        options={{ presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="Notifications"
+        component={NotificationsScreen}
+        options={{ presentation: 'modal' }}
+      />
+    </>
+  );
+
   return (
-    <View style={styles.appWrapper}>
-      <View style={styles.webContainer}>
+      <View style={[styles.webContainer, { backgroundColor: colors.bg }]}>
+        <OfflineBanner />
         <NavigationContainer theme={navTheme}>
-          <StatusBar style="light" />
-          <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <StatusBar style={isDarkMode ? 'light' : 'dark'} />
+          <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
             {!isAuthenticated ? (
-              <Stack.Screen name="Login" component={LoginScreen} />
-            ) : (
               <>
-                <Stack.Screen name="Permission" component={PermissionScreen} />
-                <Stack.Screen name="Main" component={MainTabs} />
-                <Stack.Screen
-                  name="AddTransaction"
-                  component={AddTransactionScreen}
-                  options={{ presentation: 'modal' }}
-                />
-                <Stack.Screen
-                  name="TransactionDetails"
-                  component={TransactionDetailsScreen}
-                  options={{ presentation: 'modal' }}
-                />
+                <Stack.Screen name="Landing" component={LandingScreen} />
+                <Stack.Screen name="Login" component={LoginScreen} />
               </>
+            ) : !onboardingDone ? (
+              <>
+                <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+                {appScreens}
+              </>
+            ) : (
+              appScreens
             )}
           </Stack.Navigator>
         </NavigationContainer>
       </View>
-    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <NetworkProvider>
+          <RootApp />
+        </NetworkProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  appWrapper: {
-    flex: 1,
-    backgroundColor: Platform.OS === 'web' ? '#06110c' : colors.bg,
-    alignItems: Platform.OS === 'web' ? 'center' : 'stretch',
-  },
   webContainer: {
     flex: 1,
     width: '100%',
-    maxWidth: Platform.OS === 'web' ? 480 : '100%',
-    backgroundColor: colors.bg,
-    overflow: 'hidden',
-    ...(Platform.OS === 'web' ? {
-      boxShadow: '0px 0px 40px rgba(0,0,0,0.5)',
-      maxHeight: '100vh',
-    } : {})
-  }
+  },
+  tabBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    paddingTop: 10,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabLabel: {
+    fontSize: 12,
+    marginTop: 4,
+  },
+  addBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sidebar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 250,
+    borderRightWidth: 1,
+    paddingVertical: 32,
+    paddingHorizontal: 20,
+    gap: 6,
+  },
+  sidebarTitle: {
+    fontFamily: fonts.serif,
+    fontSize: 28,
+    marginBottom: 32,
+    paddingHorizontal: 12,
+  },
+  sidebarLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  sidebarLinkText: {
+    fontSize: 15,
+    marginLeft: 12,
+  },
+  sidebarAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 24,
+    paddingVertical: 12,
+    borderRadius: 14,
+  },
+  sidebarAddText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 15,
+    marginLeft: 8,
+  },
 });

@@ -8,7 +8,7 @@ export async function requestSmsPermission() {
     {
       title: 'Read SMS for transaction detection',
       message:
-        'FinTrack reads bank & UPI SMS on-device to auto-detect transactions. Nothing is sent anywhere except your own Firebase project.',
+        'RupeeTrail reads bank & UPI SMS on-device to auto-detect transactions. Nothing is sent anywhere except your own Firebase project.',
       buttonPositive: 'Allow',
     }
   );

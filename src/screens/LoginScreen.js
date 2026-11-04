@@ -1,137 +1,81 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, Alert } from 'react-native';
-import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
-import { linkOrSignInWithGoogle } from '../services/firebase';
-
-GoogleSignin.configure({
-  webClientId: '989624100568-j57vjpd29hg5odaokjan9n1c0bdvm4n7.apps.googleusercontent.com',
-});
+import { useTheme } from '../theme/ThemeContext';
+import { fonts } from '../theme/fonts';
+import { auth } from '../services/firebase';
+import { signInAnonymously } from 'firebase/auth';
+import GoogleSignInButton from '../components/GoogleSignInButton';
+import { useNetworkStatus } from '../services/networkMonitor';
 
 export default function LoginScreen() {
+  const { colors } = useTheme();
   const [loading, setLoading] = useState(false);
+  const { isOnline } = useNetworkStatus();
 
-  const handleGoogleLogin = async () => {
+  const handleGuestLogin = async () => {
+    if (!isOnline) {
+      Alert.alert('No Internet', 'Please connect to the internet to sign in.');
+      return;
+    }
     setLoading(true);
     try {
-      await GoogleSignin.hasPlayServices();
-      const userInfo = await GoogleSignin.signIn();
-      if (userInfo.idToken) {
-        await linkOrSignInWithGoogle(userInfo.idToken);
-      }
+      await signInAnonymously(auth);
     } catch (error) {
-      if (error.code === statusCodes.SIGN_IN_CANCELLED) {
-        // User cancelled the login flow
-      } else if (error.code === statusCodes.IN_PROGRESS) {
-        // operation (e.g. sign in) is in progress already
-      } else if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-        Alert.alert('Play Services Not Available', 'Google Play Services is required.');
-      } else {
-        console.error(error);
-        Alert.alert('Login failed', error.message);
-      }
+      Alert.alert('Error', error.message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.logoContainer}>
-        <View style={styles.logoCircle}>
-          <Ionicons name="wallet" size={48} color={colors.bg} />
-        </View>
-        <Text style={styles.title}>FinTrack</Text>
-        <Text style={styles.subtitle}>Secure your expenses</Text>
-      </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+      <View style={styles.inner}>
+        <Text style={[styles.wordmark, { color: colors.text }]}>RupeeTrail</Text>
 
-      <View style={styles.content}>
-        <Text style={styles.prompt}>
-          Sign in to automatically sync your data across devices and keep your transactions safe!
-        </Text>
-        
-        <Pressable 
-          style={({ pressed }) => [styles.googleBtn, pressed && styles.googleBtnPressed, loading && { opacity: 0.7 }]} 
-          onPress={handleGoogleLogin}
-          disabled={loading}
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <Text style={[styles.headline, { color: colors.text }]}>Sign in to keep your money in one place.</Text>
+          <Text style={[styles.body, { color: colors.textMuted }]}>
+            Your transactions sync to your account so they're safe across phones.
+          </Text>
+        </View>
+
+        {!isOnline && (
+          <View style={styles.offline}>
+            <Ionicons name="cloud-offline-outline" size={16} color={colors.danger} />
+            <Text style={[styles.offlineText, { color: colors.danger }]}>No internet — connect to sign in</Text>
+          </View>
+        )}
+
+        <View style={!isOnline && { opacity: 0.5 }} pointerEvents={isOnline ? 'auto' : 'none'}>
+          <GoogleSignInButton disabled={!isOnline} />
+        </View>
+
+        <Pressable
+          style={({ pressed }) => [styles.guestBtn, pressed && { opacity: 0.6 }, (loading || !isOnline) && { opacity: 0.5 }]}
+          onPress={handleGuestLogin}
+          disabled={loading || !isOnline}
         >
           {loading ? (
-            <ActivityIndicator color={colors.bg} />
+            <ActivityIndicator color={colors.text} />
           ) : (
-            <>
-              <Ionicons name="logo-google" size={20} color={colors.bg} style={{ marginRight: 10 }} />
-              <Text style={styles.googleBtnText}>Sign in with Google</Text>
-            </>
+            <Text style={[styles.guestText, { color: colors.text }]}>Continue as guest</Text>
           )}
         </Pressable>
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 60,
-  },
-  logoCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 15,
-  },
-  title: {
-    fontSize: 36,
-    fontWeight: '800',
-    color: colors.text,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: colors.textMuted,
-  },
-  content: {
-    backgroundColor: colors.surface,
-    padding: 24,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  prompt: {
-    color: colors.text,
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-    marginBottom: 30,
-  },
-  googleBtn: {
-    backgroundColor: colors.text,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    borderRadius: 16,
-  },
-  googleBtnPressed: {
-    opacity: 0.8,
-  },
-  googleBtnText: {
-    color: colors.bg,
-    fontSize: 16,
-    fontWeight: '700',
-  }
+  container: { flex: 1 },
+  inner: { flex: 1, paddingHorizontal: 28, paddingTop: 32, paddingBottom: 24, maxWidth: 480, width: '100%', alignSelf: 'center' },
+  wordmark: { fontFamily: fonts.serif, fontSize: 24 },
+  headline: { fontFamily: fonts.serif, fontSize: 42, lineHeight: 46, letterSpacing: -1 },
+  body: { fontFamily: fonts.sans, fontSize: 16, lineHeight: 24, marginTop: 16 },
+  offline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 12 },
+  offlineText: { fontFamily: fonts.sansMedium, fontSize: 13 },
+  guestBtn: { paddingVertical: 18, alignItems: 'center' },
+  guestText: { fontFamily: fonts.sans, fontSize: 15 },
 });
