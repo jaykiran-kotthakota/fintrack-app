@@ -1,7 +1,7 @@
 // In-memory stand-ins for the Firebase modules used by src/services/firebase.js.
 // Each test file calls jest.mock('firebase/firestore', () => require('../../test/fakeFirebase').firestore) etc.
 const store = new Map(); // path -> data
-const state = { offline: false, commits: [], user: { uid: 'u1', isAnonymous: true } };
+const state = { offline: false, cacheOnly: false, commits: [], user: { uid: 'u1', isAnonymous: true } };
 
 const join = (parts) => parts.filter(Boolean).join('/');
 const ref = (base, segs) => ({ path: join([base?.path, ...segs]) });
@@ -27,7 +27,8 @@ const firestore = {
     const docs = [...store.entries()]
       .filter(([p]) => p.startsWith(col.path + '/') && !p.slice(col.path.length + 1).includes('/'))
       .map(([p, data]) => ({ id: p.split('/').pop(), data: () => data }));
-    return { docs, empty: !docs.length };
+    if (state.cacheOnly) return { docs: [], empty: true, metadata: { fromCache: true } };
+    return { docs, empty: !docs.length, metadata: { fromCache: false } };
   },
   setDoc: (r, data, opts) => {
     if (state.offline) return pending();
@@ -81,6 +82,7 @@ const analytics = { getAnalytics: jest.fn(), isSupported: jest.fn(async () => fa
 function reset() {
   store.clear();
   state.offline = false;
+  state.cacheOnly = false;
   state.commits = [];
   state.user = { uid: 'u1', isAnonymous: true };
 }

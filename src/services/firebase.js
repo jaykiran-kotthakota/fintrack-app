@@ -146,6 +146,12 @@ function txId(t) {
   return `${t.date}_${Math.round(t.amount * 100)}_${t.merchant}`.replace(/[^a-zA-Z0-9_]/g, '');
 }
 
+// Same original message (date + amount + raw text) = same transaction, even if a parser
+// update changed the merchant name and so the id
+function sourceKey(t) {
+  return t?.raw ? `src:${t.date}_${Math.round(t.amount * 100)}_${t.raw}` : null;
+}
+
 const BATCH_LIMIT = 450; // Firestore allows 500 writes per batch (I10)
 const WRITE_TIMEOUT_MS = 4000;
 
@@ -162,18 +168,24 @@ async function commitWrites(uid, writes) {
   let skip = new Set();
   if (writes.some((w) => w.action === 'CREATE')) {
     const [existing, deleted] = await Promise.all([getDocs(txCol(uid)), getDocs(deletedCol(uid))]);
-    skip = new Set([...existing.docs, ...deleted.docs].map((d) => d.id));
+    // A cache-only answer may be missing docs; writing blind would overwrite edits on reconnect
+    if (existing.metadata?.fromCache || deleted.metadata?.fromCache) throw new Error('offline: existing transactions unknown');
+    skip = new Set(existing.docs.map((d) => d.id));
+    existing.docs.forEach((d) => { const k = sourceKey(d.data()); if (k) skip.add(k); });
+    deleted.docs.forEach((d) => { skip.add(d.id); const k = d.data()?.key; if (k) skip.add(k); });
   }
-  const ops = writes.filter((w) => !(w.action === 'CREATE' && skip.has(w.id)));
+  const ops = writes.filter((w) => !(w.action === 'CREATE' && (skip.has(w.id) || skip.has(sourceKey(w.data)))));
   for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
     const batch = writeBatch(db);
     for (const w of ops.slice(i, i + BATCH_LIMIT)) {
       const ref = doc(txCol(uid), w.id);
       if (w.action === 'DELETE') {
         batch.delete(ref);
-        batch.set(doc(deletedCol(uid), w.id), { deletedAt: Date.now() });
+        batch.set(doc(deletedCol(uid), w.id), { deletedAt: Date.now(), ...(w.key && { key: w.key }) });
       } else if (w.action === 'CREATE') {
         skip.add(w.id);
+        const k = sourceKey(w.data);
+        if (k) skip.add(k);
         batch.set(ref, w.data);
       } else {
         batch.set(ref, w.data, { merge: true });
@@ -284,7 +296,8 @@ export async function addManualTransaction(transaction) {
 
 export async function deleteTransaction(id) {
   const user = await ensureSignedIn();
-  await writeOrQueue(user.uid, [{ action: 'DELETE', id }]);
+  const t = await getTransaction(id).catch(() => null);
+  await writeOrQueue(user.uid, [{ action: 'DELETE', id, key: sourceKey(t) }]);
 }
 
 export async function updateTransaction(id, data) {

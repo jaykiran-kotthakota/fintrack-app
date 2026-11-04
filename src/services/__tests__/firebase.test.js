@@ -73,3 +73,29 @@ test('Task 7 syncTransactions returns how many were new', async () => {
   expect(await syncTransactions([tx(1), tx(2)])).toBe(2);
   expect(await syncTransactions([tx(1), tx(2), tx(3)])).toBe(1);
 });
+
+describe('final review', () => {
+  test('re-scan after a parser change to the merchant name does not duplicate the SMS', async () => {
+    await syncTransactions([tx(1, { merchant: 'VPA merchant@ybl', raw: 'Rs.101 debited ... to VPA merchant@ybl' })]);
+    await syncTransactions([tx(1, { merchant: 'merchant@ybl', raw: 'Rs.101 debited ... to VPA merchant@ybl' })]);
+    expect(await fetchTransactions()).toHaveLength(1);
+  });
+
+  test('re-scan does not bring back a deleted SMS whose merchant name changed', async () => {
+    await syncTransactions([tx(1, { merchant: 'VPA m@ybl', raw: 'sms body' })]);
+    const [saved] = await fetchTransactions();
+    await deleteTransaction(saved.id);
+    await syncTransactions([tx(1, { merchant: 'm@ybl', raw: 'sms body' })]);
+    expect(await fetchTransactions()).toHaveLength(0);
+  });
+
+  test('when existing ids only come from an empty offline cache, creates are queued, not blind-written', async () => {
+    await syncTransactions([tx(1)]);
+    const [saved] = await fetchTransactions();
+    await updateTransaction(saved.id, { category: 'Health' });
+    state.cacheOnly = true;
+    await syncTransactions([tx(1)]);
+    state.cacheOnly = false;
+    expect((await fetchTransactions())[0].category).toBe('Health');
+  });
+});
