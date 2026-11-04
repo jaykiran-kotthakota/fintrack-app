@@ -20,13 +20,18 @@ export const CURRENCIES = [
   { code: 'SGD', symbol: 'S$', locale: 'en-SG' },
 ];
 
-// Display currency; set from ThemeContext so screens re-render when it changes.
-let currency = CURRENCIES[0];
+// The picked currency only applies to new manual entries: amounts are never converted,
+// so each one shows the symbol it was recorded in, and anything without one is ₹ (I13).
+let entryCurrency = 'INR';
 export function setDisplayCurrency(code) {
-  currency = CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
+  entryCurrency = CURRENCIES.some((c) => c.code === code) ? code : 'INR';
+}
+export function getEntryCurrency() {
+  return entryCurrency;
 }
 
-export function formatINR(amount, decimals = 0) {
+export function formatINR(amount, decimals = 0, code = 'INR') {
+  const currency = CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
   return currency.symbol + Math.abs(amount).toLocaleString(currency.locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -35,7 +40,7 @@ export function formatINR(amount, decimals = 0) {
 
 // "-₹60" / "+₹10,600"
 export function signedINR(tx, decimals = 0) {
-  return (tx.type === 'credit' ? '+' : '−') + formatINR(tx.amount, decimals);
+  return (tx.type === 'credit' ? '+' : '−') + formatINR(tx.amount, decimals, tx.currency);
 }
 
 // Splits 119224.16 into ["₹1,19,224", ".16"] for the big hero number
@@ -104,4 +109,19 @@ export function categoryBreakdown(transactions) {
 export function categoryPhrase(name = '') {
   if (name === 'Transfer') return 'transfers';
   return name.toLowerCase();
+}
+
+// yyyy-MM-dd in local time; toISOString() is UTC and shifts IST midnight to the previous day (I14)
+function localYmd(date) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// CSV of transactions for "Export my data"
+export function exportCsv(transactions) {
+  const rows = [['date', 'type', 'amount', 'merchant', 'category', 'bank', 'notes']];
+  transactions.forEach((t) => {
+    rows.push([localYmd(t.date), t.type, t.amount, t.merchant || '', t.category, t.bank || 'Manual', t.notes || '']);
+  });
+  return rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
 }

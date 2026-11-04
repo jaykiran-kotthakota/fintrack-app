@@ -11,6 +11,11 @@ export const IMPORT_KINDS = {
   screenshot: { title: 'Screenshots', hint: 'Of your UPI app\'s payment history' },
 };
 
+// Statement parsing relies on native modules (file system, ML Kit, the PDF WebView), so web gets none (I15)
+export function availableImportKinds(os) {
+  return os === 'web' ? [] : Object.keys(IMPORT_KINDS);
+}
+
 const SHEET_TYPES = [
   'text/csv',
   'text/comma-separated-values',

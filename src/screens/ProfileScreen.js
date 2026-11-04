@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Share, Alert, Modal, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, Share, Alert, Modal, TextInput, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
@@ -12,8 +12,8 @@ import { getAllCategories, addCustomCategory, removeCategory } from '../services
 import { isDigestEnabled, setDigestEnabled, sendTestDigest } from '../services/notifications';
 import { currentVersionLabel, checkAndDownloadUpdate, applyUpdate } from '../services/appUpdates';
 import { Card, Toggle, Segmented } from '../components/ui';
-import { initials, dayLabel, CURRENCIES } from '../utils/format';
-import { IMPORT_KINDS } from '../services/importer';
+import { initials, dayLabel, CURRENCIES, exportCsv } from '../utils/format';
+import { IMPORT_KINDS, availableImportKinds } from '../services/importer';
 import { updateProfile } from 'firebase/auth';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 
@@ -29,6 +29,7 @@ export default function ProfileScreen({ navigation }) {
   const [weeklyDigest, setWeeklyDigest] = useState(false);
   const [showCurrency, setShowCurrency] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const importKinds = availableImportKinds(Platform.OS);
   const [showCategories, setShowCategories] = useState(false);
   const [categories, setCategories] = useState([]);
   const [newCategory, setNewCategory] = useState('');
@@ -184,11 +185,7 @@ export default function ProfileScreen({ navigation }) {
   };
 
   const handleExport = async () => {
-    const rows = [['date', 'type', 'amount', 'merchant', 'category', 'bank', 'notes']];
-    transactions.forEach((t) => {
-      rows.push([new Date(t.date).toISOString().slice(0, 10), t.type, t.amount, t.merchant || '', t.category, t.bank || 'Manual', t.notes || '']);
-    });
-    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const csv = exportCsv(transactions);
     try {
       await Share.share({ title: 'RupeeTrail export', message: csv });
     } catch (error) {
@@ -236,6 +233,7 @@ export default function ProfileScreen({ navigation }) {
           </Row>
         </Card>
 
+        {importKinds.length > 0 && (<>
         <SectionLabel>Import</SectionLabel>
         <Card style={styles.group}>
           <Row last={!showImport} onPress={() => setShowImport((v) => !v)}>
@@ -245,7 +243,7 @@ export default function ProfileScreen({ navigation }) {
             </View>
             <Ionicons name={showImport ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
           </Row>
-          {showImport && Object.entries(IMPORT_KINDS).map(([kind, k], i, arr) => (
+          {showImport && importKinds.map((kind, i, arr) => { const k = IMPORT_KINDS[kind]; return (
             <Row key={kind} last={i === arr.length - 1} onPress={() => { setShowImport(false); navigation.navigate('Import', { kind }); }}>
               <Ionicons
                 name={{ sheet: 'document-text-outline', pdf: 'document-outline', screenshot: 'image-outline' }[kind]}
@@ -259,13 +257,14 @@ export default function ProfileScreen({ navigation }) {
               </View>
               <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
             </Row>
-          ))}
+          ); })}
         </Card>
+        </>)}
 
         <SectionLabel>Preferences</SectionLabel>
         <Card style={styles.group}>
           <Row onPress={() => setShowCurrency(true)}>
-            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Currency</Text>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Currency for new entries</Text>
             <Value chevron>{`${currency} ${CURRENCIES.find((c) => c.code === currency)?.symbol.trim()}`}</Value>
           </Row>
           <Row onPress={() => setShowCategories(true)}>
@@ -370,7 +369,7 @@ export default function ProfileScreen({ navigation }) {
         <Pressable style={styles.modalOverlay} onPress={() => setShowCurrency(false)}>
           <Pressable style={[styles.modalContent, { backgroundColor: colors.surface }]} onPress={() => {}}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>Currency</Text>
-            <Text style={[styles.modalNote, { color: colors.textMuted }]}>Changes the symbol and number format. Amounts aren't converted.</Text>
+            <Text style={[styles.modalNote, { color: colors.textMuted }]}>Used for payments you add from now on. Existing amounts keep their own symbol and aren't converted.</Text>
             {CURRENCIES.map((c, i) => (
               <Row key={c.code} last={i === CURRENCIES.length - 1} onPress={() => { setCurrency(c.code); setShowCurrency(false); }}>
                 <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>{c.code}  {c.symbol.trim()}</Text>

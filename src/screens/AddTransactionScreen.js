@@ -17,8 +17,10 @@ const TYPE_OPTIONS = [
 ];
 
 export default function AddTransactionScreen({ route, navigation }) {
-  const { colors, currency } = useTheme();
+  const { colors, currency: entryCurrency } = useTheme();
   const editTransaction = route.params?.transaction;
+  // An edited payment keeps the currency it was recorded in; new ones use the picked currency (I13)
+  const currency = editTransaction ? editTransaction.currency || 'INR' : entryCurrency;
 
   const [type, setType] = useState(editTransaction?.type || 'debit');
   const [amount, setAmount] = useState(editTransaction ? editTransaction.amount.toString() : '');
@@ -81,6 +83,7 @@ export default function AddTransactionScreen({ route, navigation }) {
         type,
         merchant: merchant.trim(),
         category,
+        currency,
         notes: notes.trim(),
         bank: editTransaction?.bank || 'Manual',
         raw: editTransaction?.raw || 'Manually added/edited',
