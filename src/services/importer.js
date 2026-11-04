@@ -31,9 +31,12 @@ async function pickFile(type) {
 export async function importSpreadsheet() {
   const file = await pickFile(SHEET_TYPES);
   if (!file) return null;
-  const book = XLSX.read(file.base64, { type: 'base64', cellDates: true });
-  const rows = book.SheetNames.flatMap((n) => XLSX.utils.sheet_to_json(book.Sheets[n], { header: 1, raw: true, defval: '' }));
-  return { name: file.name, transactions: fromRows(rows, 'Statement') };
+  return { name: file.name, transactions: fromRows(rowsFromSheet(file.base64), 'Statement') };
+}
+
+export function rowsFromSheet(base64) {
+  const book = XLSX.read(base64, { type: 'base64', cellDates: true, raw: true }) // raw: CSV cells stay strings so findDate reads dd/mm (C1);
+  return book.SheetNames.flatMap((n) => XLSX.utils.sheet_to_json(book.Sheets[n], { header: 1, raw: true, defval: '' }));
 }
 
 // PDF text extraction happens in <PdfTextReader>; this only picks the file.

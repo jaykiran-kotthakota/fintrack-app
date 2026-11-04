@@ -16,9 +16,9 @@ const DATE_PATTERNS = [
   // 2026-10-20
   { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, f: (m) => [m[1], m[2] - 1, m[3]] },
   // 20 Oct 2026, 20-Oct-26, 20 October, 2026
-  { re: new RegExp(`\\b(\\d{1,2})[\\s\\-/]${MON}[,\\s\\-/']*(\\d{2,4})?\\b`, 'i'), f: (m) => [m[3], MONTHS[m[2].toLowerCase().slice(0, 3)], m[1]] },
+  { re: new RegExp(`\\b(\\d{1,2})[\\s\\-/]${MON}[,\\s\\-/']*(\\d{2,4})?\\b(?!:)`, 'i'), f: (m) => [m[3], MONTHS[m[2].toLowerCase().slice(0, 3)], m[1]] },
   // Oct 20, 2026 (Google Pay / PhonePe)
-  { re: new RegExp(`\\b${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s*(\\d{4})?\\b`, 'i'), f: (m) => [m[3], MONTHS[m[1].toLowerCase().slice(0, 3)], m[2]] },
+  { re: new RegExp(`\\b${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s*(\\d{4})?\\b(?!:)`, 'i'), f: (m) => [m[3], MONTHS[m[1].toLowerCase().slice(0, 3)], m[2]] },
 ];
 
 function makeDate(year, month, day) {
@@ -60,7 +60,8 @@ export function parseAmount(value) {
 const MONEY_RE = /(?:(?:₹|Rs\.?|INR)\s?[+\-]?\d[\d,]*(?:\.\d{1,2})?|[+\-]?\d{1,3}(?:,\d{2,3})*\.\d{2}|[+\-]?\d+\.\d{2})(?:\s?(?:Cr|Dr)\b)?/gi;
 
 function moneyTokens(text) {
-  return (String(text).match(MONEY_RE) || []).map((tok) => ({ tok, value: parseAmount(tok) })).filter((t) => t.value > 0);
+  // "20.10.2026" would otherwise read as ₹20.10 (C4)
+  return (stripDates(String(text)).match(MONEY_RE) || []).map((tok) => ({ tok, value: parseAmount(tok) })).filter((t) => t.value > 0);
 }
 
 const CREDIT_WORDS = /\b(credit(ed)?|cr|received|deposit|refund|cashback|salary|interest|paid in)\b/i;
@@ -80,8 +81,14 @@ export function detectBank(text, fallback) {
  * "UPI-ANOWAR HUSSAIN-anowar@ybl-HDFC0001-6221105547-PAYMENT" -> "Anowar Hussain"
  * "Paid to Shadowfax Technologies" -> "Shadowfax Technologies"
  */
+function stripDates(text) {
+  let s = text;
+  for (const p of DATE_PATTERNS) s = s.replace(new RegExp(p.re.source, 'gi'), ' ');
+  return s;
+}
+
 export function cleanMerchant(text) {
-  let s = String(text ?? '')
+  let s = stripDates(String(text ?? ''))
     .replace(MONEY_RE, ' ')
     .replace(/\b(paid to|received from|sent to|payment to|payment from|transfer to|transfer from|money sent to|by|to|from)\b\s*/gi, ' ')
     .replace(/\b(UPI|IMPS|NEFT|RTGS|POS|ATM|ACH|NACH|ECS|MMT|BIL|ONL|INF|IFT|TPT)\b[\/\-:]?/g, ' ')
@@ -93,8 +100,7 @@ export function cleanMerchant(text) {
     .replace(/\b\d{1,2}:\d{2}(\s?[ap]m)?\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  for (const p of DATE_PATTERNS) s = s.replace(new RegExp(p.re.source, 'gi'), ' ');
-  s = s.replace(/\s+/g, ' ').trim();
+  s = stripDates(s).replace(/\s+/g, ' ').trim();
   if (!s) return 'Unknown';
   // Title-case shouty bank narrations
   if (s === s.toUpperCase()) s = s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -106,10 +112,10 @@ export function cleanMerchant(text) {
 const COLS = {
   date: /^(txn |transaction |value |posting )?date|^date/i,
   desc: /narration|description|particulars|remarks|details|merchant|payee|transaction$/i,
+  type: /^(dr ?\/ ?cr|cr ?\/ ?dr|type|txn type|transaction type)$/i,
   debit: /withdraw|debit|^dr\b|paid out|amount out/i,
   credit: /deposit|credit|^cr\b|paid in|amount in/i,
   amount: /^(txn |transaction )?amount|^amt/i,
-  type: /^(dr ?\/ ?cr|cr ?\/ ?dr|type|txn type|transaction type)$/i,
   balance: /balance/i,
 };
 
@@ -153,9 +159,9 @@ export function fromRows(rows, sourceLabel = 'Statement') {
       const raw = row[cols.amount];
       amount = parseAmount(raw);
       const typeCell = cols.type !== undefined ? String(row[cols.type]) : String(raw);
-      type = /cr|credit/i.test(typeCell) || (typeof raw === 'number' && raw > 0 && cols.type === undefined && /cr/i.test(desc))
+      type = /\bcr\b|credit/i.test(typeCell) || (typeof raw === 'number' && raw > 0 && cols.type === undefined && /\bcr\b/i.test(desc))
         ? 'credit'
-        : (typeof raw === 'number' && raw < 0) || /dr|debit/i.test(typeCell) ? 'debit'
+        : (typeof raw === 'number' && raw < 0) || /\bdr\b|debit/i.test(typeCell) ? 'debit'
         : CREDIT_WORDS.test(desc) ? 'credit' : 'debit';
     }
     if (!(amount > 0)) continue;

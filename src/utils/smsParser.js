@@ -7,21 +7,34 @@
 
 const AMOUNT_RE = '(?:INR|Rs\\.?|₹)\\s?([\\d,]+(?:\\.\\d{1,2})?)';
 
+// Merchant ends at a whole word on/UPI/Ref, a sentence-ending dot, or the end of the message (I5)
+const END = '(?=\\s+(?:on|UPI|Ref)\\b|\\s*\\.(?:\\s|$)|\\s*$)';
+
 const PATTERNS = [
+  {
+    // Axis: "INR 250.00 debited\nA/c no. XX1234\n20-10-26, 10:30:12\nUPI/P2M/629312345678/SWIGGY\n..."
+    type: 'debit',
+    regex: new RegExp(`${AMOUNT_RE}\\s+debited\\s*\\n[\\s\\S]*?\\nUPI\\/[A-Z0-9]+\\/\\d+\\/([^\\n\\/]+)`, 'i'),
+  },
+  {
+    // ICICI: "ICICI Bank Acct XX123 debited for Rs 250.00 on 20-Oct-26; SWIGGY credited. UPI:..."
+    type: 'debit',
+    regex: new RegExp(`debited for\\s+${AMOUNT_RE}[^;]*;\\s*(.+?)\\s+credited`, 'i'),
+  },
   {
     // "Rs.500.00 debited from A/c XX1234 on 09-08-26 to VPA merchant@ybl"
     type: 'debit',
-    regex: new RegExp(`${AMOUNT_RE}\\s+(?:has been )?debited.*?(?:to|at|towards)\\s+([A-Za-z0-9@.\\-_ ]+?)(?:\\s+(?:on|UPI|Ref|\\.|$))`, 'i'),
+    regex: new RegExp(`${AMOUNT_RE}\\s+(?:has been )?debited.*?\\b(?:to|at|towards)\\s+(?:VPA\\s+)?([A-Za-z0-9@.\\-_ ]+?)${END}`, 'i'),
   },
   {
     // "You have received Rs 2000.00 in your A/c XXXXXX1234 from merchant"
     type: 'credit',
-    regex: new RegExp(`${AMOUNT_RE}\\s+(?:has been )?credited.*?(?:from|by)\\s+([A-Za-z0-9@.\\-_ ]+?)(?:\\s+(?:on|UPI|Ref|\\.|$))`, 'i'),
+    regex: new RegExp(`${AMOUNT_RE}\\s+(?:has been )?credited.*?\\b(?:from|by)\\s+(?:VPA\\s+)?([A-Za-z0-9@.\\-_ ]+?)${END}`, 'i'),
   },
   {
     // "INR 1234.00 spent on your HDFC Bank Card XX1234 at AMAZON on 09-08-26"
     type: 'debit',
-    regex: new RegExp(`${AMOUNT_RE}\\s+spent.*?at\\s+([A-Za-z0-9@.\\-_ ]+?)(?:\\s+(?:on|\\.|$))`, 'i'),
+    regex: new RegExp(`${AMOUNT_RE}\\s+spent.*?\\bat\\s+([A-Za-z0-9@.\\-_ ]+?)${END}`, 'i'),
   },
   {
     // Generic fallback: "paid Rs.500 to merchant"
@@ -81,7 +94,8 @@ export function parseSms(sms) {
   if (!/(debit|credit|spent|paid|received|withdrawn|refunded|sent)/i.test(body)) return null;
 
   // Balance-only notifications ("Available Bal ... as on yesterday") aren't transactions
-  if (/available\s+bal/i.test(body)) return null;
+  // ...but a debit/credit alert that also quotes the balance is still a transaction (I5)
+  if (/available\s+bal/i.test(body) && !/(debited|credited|spent|paid|sent|received|withdrawn|refunded)/i.test(body)) return null;
 
   // Future-dated scheduled autopay/mandate isn't an actual transaction yet
   if (/is scheduled/i.test(body)) return null;
