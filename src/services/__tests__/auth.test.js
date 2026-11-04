@@ -65,3 +65,14 @@ describe('I12 Google upgrade', () => {
     expect(store.get(merged[0]).category).toBe('Food & Dining');
   });
 });
+
+test('I11 logout still completes offline with queued writes', async () => {
+  await AsyncStorage.setItem('pending_writes:u1', JSON.stringify([{ action: 'SET', id: 'a', data: {} }]));
+  state.offline = true;
+  jest.useFakeTimers();
+  let done = false;
+  logout().then(() => { done = true; });
+  await jest.advanceTimersByTimeAsync(10000);
+  jest.useRealTimers();
+  expect(done).toBe(true);
+});

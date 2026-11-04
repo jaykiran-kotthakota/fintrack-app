@@ -71,7 +71,8 @@ const LOCAL_USER_KEYS = ['user_profile', 'onboarding_done', 'cached_transactions
 
 export async function logout() {
   const uid = auth.currentUser?.uid;
-  if (uid) await flushPendingWrites(); // last chance for queued edits to reach the server
+  // Last chance for queued edits to reach the server; offline that never settles, so don't wait long
+  if (uid) await Promise.race([flushPendingWrites(), new Promise((r) => setTimeout(r, WRITE_TIMEOUT_MS))]);
   const keys = await ReactNativeAsyncStorage.getAllKeys();
   await ReactNativeAsyncStorage.multiRemove(keys.filter((k) => LOCAL_USER_KEYS.some((p) => k === p || k.startsWith(p + ':'))));
   try {
