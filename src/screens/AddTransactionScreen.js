@@ -67,16 +67,16 @@ export default function AddTransactionScreen({ route, navigation }) {
     }
   };
 
+  const [fieldErrors, setFieldErrors] = useState({});
+
   const handleSave = async () => {
     const parsed = parseFloat(amount);
-    if (!parsed || parsed <= 0) {
-      Alert.alert('Enter a valid amount');
-      return;
-    }
-    if (!merchant.trim()) {
-      Alert.alert('Enter who this was to/from');
-      return;
-    }
+    const errs = {
+      amount: !parsed || parsed <= 0 ? 'Enter an amount above 0.' : null,
+      merchant: !merchant.trim() ? `Enter who this was ${type === 'credit' ? 'from' : 'paid to'}.` : null,
+    };
+    setFieldErrors(errs);
+    if (errs.amount || errs.merchant) return;
     setSaving(true);
     try {
       const data = {
@@ -110,11 +110,13 @@ export default function AddTransactionScreen({ route, navigation }) {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>{editTransaction ? 'Edit payment' : 'New payment'}</Text>
-            <Pressable onPress={() => navigation.goBack()} style={[styles.close, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+            <Pressable accessibilityLabel="Close" onPress={() => navigation.goBack()} hitSlop={4} style={[styles.close, { borderColor: colors.border, backgroundColor: colors.surface }]}>
               <Ionicons name="close" size={22} color={colors.text} />
             </Pressable>
           </View>
 
+          <Text style={[styles.groupLabel, { color: colors.textMuted }]}>Amount & type</Text>
+          <Card style={styles.amountCard}>
           <Segmented options={TYPE_OPTIONS} value={type} onChange={setType} />
 
           <View style={styles.amountRow}>
@@ -129,7 +131,10 @@ export default function AddTransactionScreen({ route, navigation }) {
               autoFocus={!editTransaction}
             />
           </View>
+          {fieldErrors.amount ? <Text style={[styles.fieldError, { color: colors.danger, textAlign: 'center' }]}>{fieldErrors.amount}</Text> : null}
+          </Card>
 
+          <Text style={[styles.groupLabel, { color: colors.textMuted }]}>Details</Text>
           <Card style={styles.fields}>
             <View style={[styles.field, { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
               <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>{type === 'credit' ? 'From' : 'Paid to'}</Text>
@@ -139,8 +144,10 @@ export default function AddTransactionScreen({ route, navigation }) {
                 onChangeText={setMerchant}
                 placeholder="Person, shop or bank"
                 placeholderTextColor={colors.textFaint}
+                onBlur={() => setFieldErrors((e) => ({ ...e, merchant: merchant.trim() ? null : e.merchant }))}
               />
             </View>
+            {fieldErrors.merchant ? <Text style={[styles.fieldError, { color: colors.danger }]}>{fieldErrors.merchant}</Text> : null}
             <Pressable style={[styles.field, { borderBottomWidth: 1, borderBottomColor: colors.border }]} onPress={() => setShowDatePicker(true)}>
               <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Date</Text>
               <Text style={[styles.fieldInput, { color: colors.text }]}>
@@ -172,7 +179,8 @@ export default function AddTransactionScreen({ route, navigation }) {
             />
           )}
 
-          <Text style={[styles.sectionLabel, { color: colors.text }]}>Category</Text>
+          <Text style={[styles.groupLabel, { color: colors.textMuted }]}>Category</Text>
+          <Card style={styles.categoryCard}>
           <View style={styles.chipWrap}>
             {allCategories.map((cat) => (
               <View key={cat} style={styles.chipCell}>
@@ -183,6 +191,7 @@ export default function AddTransactionScreen({ route, navigation }) {
               <Chip label="+ New" onPress={() => setShowAddCategoryModal(true)} />
             </View>
           </View>
+          </Card>
         </ScrollView>
 
         <View style={styles.footer}>
@@ -228,11 +237,15 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 24, maxWidth: 600, width: '100%', alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 },
   title: { fontFamily: fonts.serif, fontSize: 32 },
-  close: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  amountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginVertical: 32 },
+  close: { width: 44, height: 44, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  amountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginVertical: 20 },
   currency: { fontFamily: fonts.serif, fontSize: 44, marginRight: 4 },
   amountInput: { fontFamily: fonts.serif, fontSize: 64, minWidth: 80, textAlign: 'center', padding: 0, outlineStyle: 'none' },
   fields: { paddingVertical: 0, paddingHorizontal: 18 },
+  groupLabel: { fontFamily: fonts.sansSemi, fontSize: 13, marginTop: 20, marginBottom: 8 },
+  amountCard: { padding: 12 },
+  categoryCard: { padding: 12, paddingBottom: 4 },
+  fieldError: { fontFamily: fonts.sans, fontSize: 13, marginTop: -4, marginBottom: 10 },
   field: { flexDirection: 'row', alignItems: 'center', minHeight: 56 },
   fieldLabel: { fontFamily: fonts.sans, fontSize: 15, width: 72 },
   fieldInput: { flex: 1, fontFamily: fonts.sans, fontSize: 16, paddingVertical: 14, outlineStyle: 'none' },

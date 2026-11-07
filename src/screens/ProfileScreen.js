@@ -218,7 +218,7 @@ export default function ProfileScreen({ navigation }) {
           </Pressable>
         </View>
 
-        <SectionLabel>Accounts</SectionLabel>
+        <SectionLabel>Account</SectionLabel>
         <Card style={styles.group}>
           {accounts.map((a) => (
             <Row key={a.bank}>
@@ -273,7 +273,7 @@ export default function ProfileScreen({ navigation }) {
         </Card>
         </>)}
 
-        <SectionLabel>Preferences</SectionLabel>
+        <SectionLabel>Money</SectionLabel>
         <Card style={styles.group}>
           <Row onPress={() => setShowCurrency(true)}>
             <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Currency for new entries</Text>
@@ -282,10 +282,6 @@ export default function ProfileScreen({ navigation }) {
           <Row onPress={() => setShowCategories(true)}>
             <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Categories</Text>
             <Value chevron>{String(categories.length)}</Value>
-          </Row>
-          <Row onPress={toggleTheme}>
-            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Appearance</Text>
-            <Value chevron>{isDarkMode ? 'Dark' : 'Light'}</Value>
           </Row>
           <Row>
             <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Spending alerts</Text>
@@ -297,6 +293,14 @@ export default function ProfileScreen({ navigation }) {
               <Text style={[styles.rowSub, { color: colors.textMuted }]}>A Sunday summary of your week</Text>
             </View>
             <Toggle value={weeklyDigest} onChange={handleDigestToggle} />
+          </Row>
+        </Card>
+
+        <SectionLabel>Appearance</SectionLabel>
+        <Card style={styles.group}>
+          <Row last onPress={toggleTheme}>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Theme</Text>
+            <Value chevron>{isDarkMode ? 'Dark' : 'Light'}</Value>
           </Row>
         </Card>
 
@@ -344,7 +348,13 @@ export default function ProfileScreen({ navigation }) {
             <GoogleSignInButton />
           </View>
         )}
-        <Pressable onPress={logout} style={styles.signOut}>
+        <Pressable
+          onPress={() => Alert.alert('Sign out?', user?.isAnonymous ? 'You\'re a guest: transactions on this device are lost unless you sign in with Google first.' : 'You can sign back in any time.', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Sign out', style: 'destructive', onPress: logout },
+          ])}
+          style={styles.signOut}
+        >
           <Text style={[styles.signOutText, { color: colors.danger }]}>Sign out</Text>
         </Pressable>
         <Text style={[styles.email, { color: colors.textMuted }]}>{user?.email || ''}</Text>
@@ -378,14 +388,12 @@ export default function ProfileScreen({ navigation }) {
             <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Gender</Text>
             <Segmented options={GENDER_OPTIONS} value={editGender} onChange={setEditGender} />
 
-            <View style={[styles.modalActions, { marginTop: 20 }]}>
-              <Pressable style={styles.modalBtn} onPress={() => setShowEditModal(false)}>
-                <Text style={[styles.modalBtnText, { color: colors.textMuted }]}>Cancel</Text>
-              </Pressable>
-              <Pressable style={[styles.modalBtn, { backgroundColor: colors.primary }]} onPress={handleSaveProfile} disabled={saving}>
-                <Text style={[styles.modalBtnText, { color: colors.onPrimary }]}>{saving ? 'Saving…' : 'Save'}</Text>
-              </Pressable>
-            </View>
+            <Pressable style={[styles.primaryBtn, { backgroundColor: colors.primary, marginTop: 24 }]} onPress={handleSaveProfile} disabled={saving}>
+              <Text style={[styles.modalBtnText, { color: colors.onPrimary }]}>{saving ? 'Saving…' : 'Save'}</Text>
+            </Pressable>
+            <Pressable style={[styles.textBtn]} onPress={() => setShowEditModal(false)}>
+              <Text style={[styles.modalBtnText, { color: colors.textMuted }]}>Cancel</Text>
+            </Pressable>
           </View>
         </View>
       </Modal>
@@ -423,8 +431,8 @@ export default function ProfileScreen({ navigation }) {
                 placeholderTextColor={colors.textFaint}
                 onSubmitEditing={handleAddCategory}
               />
-              <Pressable style={[styles.modalBtn, { backgroundColor: colors.primary, marginLeft: 8 }]} onPress={handleAddCategory}>
-                <Text style={[styles.modalBtnText, { color: colors.onPrimary }]}>Add</Text>
+              <Pressable style={[styles.modalBtn, { borderWidth: 1, borderColor: colors.primary, marginLeft: 8 }]} onPress={handleAddCategory}>
+                <Text style={[styles.modalBtnText, { color: colors.primary }]}>Add</Text>
               </Pressable>
             </View>
             <ScrollView style={{ maxHeight: 380 }}>
@@ -507,6 +515,7 @@ const styles = StyleSheet.create({
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   modalBtn: { paddingVertical: 12, paddingHorizontal: 20, borderRadius: 14 },
   modalBtnText: { fontFamily: fonts.sansSemi, fontSize: 15 },
+  textBtn: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   releaseCard: { paddingVertical: 16, marginBottom: 12 },
   primaryBtn: { marginTop: 14, minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 });

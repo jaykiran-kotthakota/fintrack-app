@@ -49,11 +49,20 @@ function useTabPress(state, navigation) {
   };
 }
 
+// Pill height and the gap the content must leave below its last row (suite spec §1)
+export const PILL_HEIGHT = 64;
+export const pillContentPadding = (insetsBottom) => PILL_HEIGHT + 24 + insetsBottom;
+
 const AddButton = ({ onPress }) => {
   const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.addBtn, { backgroundColor: colors.primary }, pressed && { opacity: 0.85 }]}>
-      <Ionicons name="add" size={30} color={colors.onPrimary} />
+    <Pressable
+      accessibilityLabel="Add transaction"
+      onPress={onPress}
+      hitSlop={8}
+      style={({ pressed }) => [styles.addBtn, { backgroundColor: colors.primary }, pressed && { opacity: 0.85 }]}
+    >
+      <Ionicons name="add" size={26} color={colors.onPrimary} />
     </Pressable>
   );
 };
@@ -66,18 +75,31 @@ const MobileBottomTabs = ({ state, navigation }) => {
   const renderTab = (route, index) => {
     const isFocused = state.index === index;
     const tab = TABS[route.name];
+    const color = isFocused ? colors.text : colors.textMuted;
     return (
-      <Pressable key={route.key} onPress={() => onPress(route, index)} style={styles.tabItem}>
-        <Ionicons name={isFocused ? tab.active : tab.inactive} size={24} color={isFocused ? colors.text : colors.textMuted} />
-        <Text style={[styles.tabLabel, { color: isFocused ? colors.text : colors.textMuted, fontFamily: isFocused ? fonts.sansSemi : fonts.sans }]}>
-          {tab.label}
-        </Text>
+      <Pressable
+        key={route.key}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: isFocused }}
+        accessibilityLabel={tab.label}
+        onPress={() => onPress(route, index)}
+        style={styles.tabItem}
+      >
+        <Ionicons name={isFocused ? tab.active : tab.inactive} size={22} color={color} />
+        <Text style={[styles.tabLabel, { color, fontFamily: isFocused ? fonts.sansSemi : fonts.sans }]}>{tab.label}</Text>
+        <View style={[styles.tabDot, { backgroundColor: isFocused ? colors.primary : 'transparent' }]} />
       </Pressable>
     );
   };
 
   return (
-    <View style={[styles.tabBar, { backgroundColor: colors.bg, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 10) }]}>
+    <View
+      style={[styles.pill, {
+        bottom: Math.max(insets.bottom, 12) + 8,
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+      }]}
+    >
       {state.routes.slice(0, 2).map((r, i) => renderTab(r, i))}
       <View style={styles.tabItem}>
         <AddButton onPress={() => navigation.navigate('AddTransaction')} />
@@ -125,6 +147,7 @@ function MainTabs() {
   const { width } = useWindowDimensions();
   const isWebWide = Platform.OS === 'web' && width > 768;
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   return (
     <Tab.Navigator
@@ -132,7 +155,8 @@ function MainTabs() {
       screenOptions={{ headerShown: false }}
       sceneContainerStyle={{
         backgroundColor: colors.bg,
-        marginLeft: isWebWide ? 250 : 0
+        marginLeft: isWebWide ? 250 : 0,
+        paddingBottom: isWebWide ? 0 : pillContentPadding(insets.bottom),
       }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
@@ -255,25 +279,42 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
   },
-  tabBar: {
+  pill: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    height: PILL_HEIGHT,
+    borderRadius: 32,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    borderTopWidth: 1,
-    paddingTop: 10,
+    paddingHorizontal: 4,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
   },
   tabItem: {
     flex: 1,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 12,
-    marginTop: 4,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  tabDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 3,
   },
   addBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
