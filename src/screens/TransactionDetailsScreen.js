@@ -7,6 +7,7 @@ import { fonts } from '../theme/fonts';
 import { Avatar, Card } from '../components/ui';
 import { signedINR } from '../utils/format';
 import { deleteTransaction, getTransaction } from '../services/firebase';
+import { describeError } from '../utils/errors';
 
 export default function TransactionDetailsScreen({ route, navigation }) {
   // route.params is a snapshot from the list; re-read on focus so a saved edit shows up here (Task 6)
@@ -40,7 +41,7 @@ export default function TransactionDetailsScreen({ route, navigation }) {
               await deleteTransaction(transaction.id);
               navigation.goBack();
             } catch (err) {
-              Alert.alert('Error', err.message);
+              Alert.alert('Couldn\'t delete', describeError(err, 'Deleting this transaction'));
               setDeleting(false);
             }
           }

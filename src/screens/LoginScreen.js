@@ -8,6 +8,7 @@ import { auth } from '../services/firebase';
 import { signInAnonymously } from 'firebase/auth';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import { useNetworkStatus } from '../services/networkMonitor';
+import { describeError } from '../utils/errors';
 
 export default function LoginScreen() {
   const { colors } = useTheme();
@@ -23,7 +24,7 @@ export default function LoginScreen() {
     try {
       await signInAnonymously(auth);
     } catch (error) {
-      Alert.alert('Error', error.message);
+      Alert.alert('Couldn\'t sign in', describeError(error, 'Sign-in'));
     } finally {
       setLoading(false);
     }

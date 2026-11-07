@@ -10,6 +10,7 @@ import { Card, Chip, Segmented } from '../components/ui';
 import { CURRENCIES } from '../utils/format';
 import { addManualTransaction, updateTransaction } from '../services/firebase';
 import { getAllCategories, addCustomCategory, subscribeCategoryChanges } from '../services/categories';
+import { describeError } from '../utils/errors';
 
 const TYPE_OPTIONS = [
   { value: 'debit', label: 'Spent' },
@@ -97,7 +98,7 @@ export default function AddTransactionScreen({ route, navigation }) {
       }
       navigation.goBack();
     } catch (err) {
-      Alert.alert('Could not save', err.message);
+      Alert.alert('Couldn\'t save', describeError(err, 'Saving this transaction'));
     } finally {
       setSaving(false);
     }

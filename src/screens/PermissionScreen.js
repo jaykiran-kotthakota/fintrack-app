@@ -7,6 +7,7 @@ import { Avatar } from '../components/ui';
 import { requestSmsPermission } from '../services/smsReader';
 import { auth } from '../services/firebase';
 import { runSmsScan, markSmsOnboarded } from '../services/smsScan';
+import { describeError } from '../utils/errors';
 
 export default function PermissionScreen({ navigation }) {
   const { colors } = useTheme();
@@ -45,7 +46,7 @@ export default function PermissionScreen({ navigation }) {
       console.log('Sync complete, navigating to Main');
       navigation.replace('Main');
     } catch (err) {
-      Alert.alert('Something went wrong', err.message);
+      Alert.alert('Couldn\'t scan SMS', describeError(err, 'Scanning SMS'));
     } finally {
       setLoading(false);
     }

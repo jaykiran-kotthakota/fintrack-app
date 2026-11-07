@@ -17,6 +17,7 @@ import { IMPORT_KINDS, availableImportKinds } from '../services/importer';
 import { updateProfile } from 'firebase/auth';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import { useSmsRefresh, SpinningRefreshIcon, smsRefreshAvailable } from '../components/SmsRefresh';
+import { describeError } from '../utils/errors';
 
 const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label: v }));
@@ -94,7 +95,7 @@ export default function ProfileScreen({ navigation }) {
     setNativeRelease(native.available ? native : null);
     if (ota?.error) {
       setUpdateState('idle');
-      Alert.alert('Couldn\'t check for updates', ota.error.message);
+      Alert.alert('Couldn\'t check for updates', describeError(ota.error, 'Checking for updates'));
     } else if (ota === 'unsupported') {
       setUpdateState(native.available ? 'idle' : 'unsupported');
     } else {
@@ -153,7 +154,7 @@ export default function ProfileScreen({ navigation }) {
 
   const handleSaveProfile = async () => {
     if (!editName.trim()) {
-      Alert.alert('Error', 'Name cannot be empty.');
+      Alert.alert('Name is empty', 'Enter a name to save your profile.');
       return;
     }
     setSaving(true);
@@ -170,7 +171,7 @@ export default function ProfileScreen({ navigation }) {
 
       setShowEditModal(false);
     } catch (error) {
-      Alert.alert('Error', error.message);
+      Alert.alert('Couldn\'t save profile', describeError(error, 'Saving your profile'));
     } finally {
       setSaving(false);
     }
@@ -194,7 +195,7 @@ export default function ProfileScreen({ navigation }) {
     try {
       await Share.share({ title: 'RupeeTrail export', message: csv });
     } catch (error) {
-      Alert.alert('Export failed', error.message);
+      Alert.alert('Couldn\'t export', describeError(error, 'Export'));
     }
   };
 

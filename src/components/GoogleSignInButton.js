@@ -4,6 +4,7 @@ import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-si
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { linkOrSignInWithGoogle } from '../services/firebase';
+import { describeError } from '../utils/errors';
 
 GoogleSignin.configure({
   webClientId: '989624100568-j57vjpd29hg5odaokjan9n1c0bdvm4n7.apps.googleusercontent.com',
@@ -31,7 +32,7 @@ export default function GoogleSignInButton() {
         Alert.alert('Play Services Not Available', 'Google Play Services is required.');
       } else {
         console.error(error);
-        Alert.alert('Login failed', error.message);
+        Alert.alert('Couldn\'t sign in', describeError(error, 'Google sign-in'));
       }
     } finally {
       setLoading(false);

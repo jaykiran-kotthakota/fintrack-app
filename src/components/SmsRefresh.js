@@ -5,6 +5,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { auth } from '../services/firebase';
 import { runSmsScan, autoScanIfDue, scanResultMessage } from '../services/smsScan';
 import { requestSmsPermission } from '../services/smsReader';
+import { describeError } from '../utils/errors';
 
 // SMS reading only exists on Android
 export const smsRefreshAvailable = () => Platform.OS === 'android';
@@ -33,7 +34,7 @@ export function useSmsRefresh({ onDone, auto = false } = {}) {
       if (result && !(quiet && !result.added)) toast(scanResultMessage(result));
       if (result) onDone?.();
     } catch (e) {
-      if (!quiet) Alert.alert('Couldn\'t read SMS', e.message);
+      if (!quiet) Alert.alert('Couldn\'t read SMS', describeError(e, 'Reading SMS'));
     } finally {
       running = null;
       if (mounted.current) setScanning(false);
@@ -44,7 +45,7 @@ export function useSmsRefresh({ onDone, auto = false } = {}) {
     const uid = auth.currentUser?.uid;
     if (!uid) return null;
     if (!(await requestSmsPermission())) {
-      Alert.alert('Permission needed', 'RupeeTrail can\'t auto-detect transactions without SMS access.');
+      Alert.alert('SMS access is off', describeError({ code: 'sms-permission-denied' }, 'Reading SMS'));
       return null;
     }
     return runSmsScan(uid);

@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { auth, upgradeToGoogle } from '../services/firebase';
 import { GoogleAuthProvider, signInWithPopup, linkWithPopup } from 'firebase/auth';
+import { describeError } from '../utils/errors';
 
 export default function GoogleSignInButton() {
   const [loading, setLoading] = useState(false);
@@ -23,7 +24,7 @@ export default function GoogleSignInButton() {
       if (error.message.includes('Cross-Origin-Opener-Policy') || error.message.includes('auth/argument-error')) {
         alert('Local Development Error:\n\nExpo dev server blocks Firebase Auth popups via COOP security headers. Please use the "Continue as Guest" button for local UI development. Google Sign-In will work perfectly once deployed to Vercel!');
       } else {
-        alert('Login failed: ' + error.message);
+        alert(describeError(error, 'Google sign-in'));
       }
     } finally {
       setLoading(false);
