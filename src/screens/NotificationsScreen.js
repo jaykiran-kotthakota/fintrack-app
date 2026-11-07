@@ -106,7 +106,7 @@ export default function NotificationsScreen({ navigation }) {
           <View style={styles.emptyWrap}>
             <Ionicons name="notifications-off-outline" size={48} color={colors.textFaint} />
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>No notifications yet</Text>
-            <Text style={[styles.emptyHint, { color: colors.textFaint }]}>
+            <Text style={[styles.emptyHint, { color: colors.textMuted }]}>
               Alerts about large payments, weekly summaries, and spending streaks will show up here.
             </Text>
           </View>
@@ -119,7 +119,7 @@ export default function NotificationsScreen({ navigation }) {
               <View style={styles.cardBody}>
                 <Text style={[styles.cardTitle, { color: colors.text }]}>{n.title}</Text>
                 <Text style={[styles.cardText, { color: colors.textMuted }]}>{n.body}</Text>
-                <Text style={[styles.cardTime, { color: colors.textFaint }]}>{dayLabel(n.time)}</Text>
+                <Text style={[styles.cardTime, { color: colors.textMuted }]}>{dayLabel(n.time)}</Text>
               </View>
             </View>
           ))
@@ -178,5 +178,5 @@ const styles = StyleSheet.create({
   cardBody: { flex: 1 },
   cardTitle: { fontFamily: fonts.sansSemi, fontSize: 15, marginBottom: 4 },
   cardText: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20 },
-  cardTime: { fontFamily: fonts.sans, fontSize: 12, marginTop: 6 },
+  cardTime: { fontFamily: fonts.sans, fontSize: 13, marginTop: 6 },
 });

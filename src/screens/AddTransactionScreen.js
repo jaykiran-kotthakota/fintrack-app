@@ -118,7 +118,7 @@ export default function AddTransactionScreen({ route, navigation }) {
           <Segmented options={TYPE_OPTIONS} value={type} onChange={setType} />
 
           <View style={styles.amountRow}>
-            <Text style={[styles.currency, { color: colors.textFaint }]}>{CURRENCIES.find((c) => c.code === currency)?.symbol.trim()}</Text>
+            <Text style={[styles.currency, { color: colors.textMuted }]}>{CURRENCIES.find((c) => c.code === currency)?.symbol.trim()}</Text>
             <TextInput
               style={[styles.amountInput, { color: colors.text }]}
               value={amount}

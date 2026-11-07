@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', height: 10, gap: 2, marginTop: 12, marginBottom: 8 },
   sampleRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12 },
   sampleName: { fontFamily: fonts.sansMedium, fontSize: 14 },
-  sampleMeta: { fontFamily: fonts.sans, fontSize: 12, marginTop: 1 },
+  sampleMeta: { fontFamily: fonts.sans, fontSize: 13, marginTop: 1 },
   headline: { fontFamily: fonts.serif, fontSize: 44, lineHeight: 48, letterSpacing: -1 },
   body: { fontFamily: fonts.sans, fontSize: 16, lineHeight: 24, marginTop: 16, marginBottom: 32 },
   button: { borderRadius: 18, paddingVertical: 18, alignItems: 'center' },

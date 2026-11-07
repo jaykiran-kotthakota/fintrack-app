@@ -89,7 +89,7 @@ export default function DashboardScreen({ navigation }) {
             {isCurrentMonth || !selectedMonth ? 'Spent this month' : `Spent in ${monthName(selectedMonth)}`}
           </Text>
           <Text style={[styles.heroAmount, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
-            {whole}<Text style={[styles.heroFrac, { color: colors.textFaint }]}>{frac}</Text>
+            {whole}<Text style={[styles.heroFrac, { color: colors.textMuted }]}>{frac}</Text>
           </Text>
 
           {top && (

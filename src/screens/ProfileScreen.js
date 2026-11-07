@@ -347,7 +347,7 @@ export default function ProfileScreen({ navigation }) {
         <Pressable onPress={logout} style={styles.signOut}>
           <Text style={[styles.signOutText, { color: colors.danger }]}>Sign out</Text>
         </Pressable>
-        <Text style={[styles.email, { color: colors.textFaint }]}>{user?.email || ''}</Text>
+        <Text style={[styles.email, { color: colors.textMuted }]}>{user?.email || ''}</Text>
       </ScrollView>
 
       <Modal visible={showEditModal} transparent animationType="fade">
@@ -494,7 +494,7 @@ const styles = StyleSheet.create({
   liveDot: { width: 8, height: 8, borderRadius: 4 },
   signOut: { alignItems: 'center', paddingVertical: 16, marginTop: 24 },
   signOutText: { fontFamily: fonts.sansMedium, fontSize: 16 },
-  email: { fontFamily: fonts.sans, fontSize: 12, textAlign: 'center' },
+  email: { fontFamily: fonts.sans, fontSize: 13, textAlign: 'center' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   modalContent: { width: '100%', maxWidth: 400, borderRadius: 24, padding: 24 },
   modalTitle: { fontFamily: fonts.serif, fontSize: 26, marginBottom: 16 },

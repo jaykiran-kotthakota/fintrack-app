@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
   link: { fontFamily: fonts.sansMedium, fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1 },
   rowName: { fontFamily: fonts.sansMedium, fontSize: 15 },
-  rowMeta: { fontFamily: fonts.sans, fontSize: 12, marginTop: 2 },
+  rowMeta: { fontFamily: fonts.sans, fontSize: 13, marginTop: 2 },
   rowAmount: { fontFamily: fonts.sansMedium, fontSize: 15, marginLeft: 8 },
   footer: { padding: 16, paddingHorizontal: 24, borderTopWidth: 1 },
 });

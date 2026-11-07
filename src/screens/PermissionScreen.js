@@ -111,5 +111,5 @@ const styles = StyleSheet.create({
   buttonText: { fontFamily: fonts.sansBold, fontSize: 16 },
   skipBtn: { paddingVertical: 16, alignItems: 'center' },
   skip: { fontFamily: fonts.sans, fontSize: 15 },
-  note: { fontFamily: fonts.sans, fontSize: 12, textAlign: 'center' },
+  note: { fontFamily: fonts.sans, fontSize: 13, textAlign: 'center' },
 });
