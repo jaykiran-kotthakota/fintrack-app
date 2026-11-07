@@ -45,15 +45,15 @@ const firestore = {
     return {
       set: (r, data, opts) => ops.push(['set', r, data, opts]),
       delete: (r) => ops.push(['delete', r]),
-      commit: () => {
+      commit: async () => {
         if (state.offline) return pending();
-        if (ops.length > 500) return Promise.reject(new Error('batch too large'));
+        if (state.commitDelayMs) await new Promise((r) => setTimeout(r, state.commitDelayMs));
+        if (ops.length > 500) throw new Error('batch too large');
         state.commits.push(ops.length);
         for (const [op, r, data, opts] of ops) {
           if (op === 'delete') store.delete(r.path);
           else store.set(r.path, opts?.merge ? { ...store.get(r.path), ...data } : { ...data });
         }
-        return Promise.resolve();
       },
     };
   },
@@ -84,6 +84,7 @@ function reset() {
   state.offline = false;
   state.cacheOnly = false;
   state.commits = [];
+  state.commitDelayMs = 0;
   state.user = { uid: 'u1', isAnonymous: true };
 }
 

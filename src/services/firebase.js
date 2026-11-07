@@ -136,7 +136,7 @@ export async function ensureSignedIn() {
 
 export async function getPendingWritesCount() {
   const uid = auth.currentUser?.uid;
-  return uid ? (await readQueue(uid)).length : 0;
+  return uid ? compactQueue(await readQueue(uid)).length : 0;
 }
 
 // Transactions are stored at users/{uid}/transactions/{txId}
@@ -186,29 +186,34 @@ async function commitWrites(uid, writes) {
         skip.add(w.id);
         const k = sourceKey(w.data);
         if (k) skip.add(k);
-        batch.set(ref, w.data);
+        batch.set(ref, { createdAt: Date.now(), ...w.data });
       } else {
         batch.set(ref, w.data, { merge: true });
       }
     }
     await batch.commit();
   }
-  return ops.filter((w) => w.action === 'CREATE').length;
+  return new Set(ops.filter((w) => w.action === 'CREATE').map((w) => w.id)).size;
 }
 
 /**
  * Commits now, or queues for later. Offline, Firestore never settles the write,
  * so give up waiting after a few seconds and let the UI move on (I9).
  */
-// Resolves to the number of new docs created, or null when the writes were queued
+// Resolves to the number of new docs created, or null when the writes were queued.
+// Online, a full 90-day scan can take longer than the timeout; the commit keeps running,
+// so once it lands its queued copy is dropped again (otherwise every refresh re-queued
+// the whole scan and "pending" grew by hundreds per tap).
 async function writeOrQueue(uid, writes) {
   let timer;
+  const commit = commitWrites(uid, writes);
   try {
     const created = await Promise.race([
-      commitWrites(uid, writes),
+      commit,
       new Promise((resolve) => { timer = setTimeout(() => resolve(null), WRITE_TIMEOUT_MS); }),
     ]);
     if (created !== null) return created;
+    commit.then(() => unqueueWrites(uid, writes), () => {});
   } catch (err) {
     console.log('Write failed, queuing offline', err?.message);
   } finally {
@@ -225,6 +230,19 @@ export async function syncTransactions(transactions) {
   return writeOrQueue(user.uid, transactions.map((t) => ({ action: 'CREATE', id: txId(t), data: t })));
 }
 
+const writeKey = (w) => `${w.action}:${w.id}`;
+
+// Later write for the same doc replaces the earlier one, so re-queuing a scan never doubles it.
+// Also compacts queues already bloated by the old behaviour.
+export function compactQueue(writes) {
+  const byKey = new Map();
+  for (const w of writes) {
+    byKey.delete(writeKey(w));
+    byKey.set(writeKey(w), w);
+  }
+  return [...byKey.values()];
+}
+
 async function readQueue(uid) {
   const q = await ReactNativeAsyncStorage.getItem(queueKey(uid));
   return q ? JSON.parse(q) : [];
@@ -232,7 +250,14 @@ async function readQueue(uid) {
 
 async function queuePendingWrites(uid, items) {
   const writes = await readQueue(uid);
-  await ReactNativeAsyncStorage.setItem(queueKey(uid), JSON.stringify([...writes, ...items]));
+  await ReactNativeAsyncStorage.setItem(queueKey(uid), JSON.stringify(compactQueue([...writes, ...items])));
+}
+
+async function unqueueWrites(uid, items) {
+  // Exact match only: a newer edit to the same doc queued meanwhile must stay (I8)
+  const done = new Set(items.map((w) => JSON.stringify(w)));
+  const writes = await readQueue(uid);
+  await ReactNativeAsyncStorage.setItem(queueKey(uid), JSON.stringify(writes.filter((w) => !done.has(JSON.stringify(w)))));
 }
 
 let flushing = null;
@@ -247,13 +272,12 @@ async function doFlush() {
   await auth.authStateReady?.();
   const uid = auth.currentUser?.uid;
   if (!uid) return;
-  const writes = await readQueue(uid);
+  const writes = compactQueue(await readQueue(uid));
   if (writes.length === 0) return;
   try {
     await commitWrites(uid, writes);
     // Only drop what was flushed; anything queued meanwhile stays (I8)
-    const now = await readQueue(uid);
-    await ReactNativeAsyncStorage.setItem(queueKey(uid), JSON.stringify(now.slice(writes.length)));
+    await unqueueWrites(uid, writes);
     console.log('Flushed', writes.length, 'offline transactions');
   } catch (err) {
     console.error('Failed to flush offline transactions', err);
@@ -303,4 +327,51 @@ export async function deleteTransaction(id) {
 export async function updateTransaction(id, data) {
   const user = await ensureSignedIn();
   await writeOrQueue(user.uid, [{ action: 'SET', id, data }]);
+}
+
+// Fields the user can change; a copy that differs in any of them was edited and is kept
+const USER_FIELDS = ['amount', 'type', 'merchant', 'category', 'notes', 'currency', 'date', 'bank'];
+const dedupeKey = (uid) => `dedupe_v1_done:${uid}`;
+const sameUserFields = (a, b) => USER_FIELDS.every((f) => JSON.stringify(a[f] ?? null) === JSON.stringify(b[f] ?? null));
+const isManual = (t) => t.source === 'manual' || t.raw === 'Manually added/edited';
+
+/**
+ * One-time cleanup of duplicate SMS transactions (same source message) left by earlier versions.
+ * Keeps the oldest copy (createdAt, else id order); deletes only copies identical to it in every
+ * user-editable field. No tombstones, so nothing the user deleted is affected. Online only.
+ * Resolves to the number of docs removed.
+ */
+export async function dedupeTransactionsOnce() {
+  const uid = auth.currentUser?.uid;
+  if (!uid || (await ReactNativeAsyncStorage.getItem(dedupeKey(uid)))) return 0;
+  let snap;
+  try {
+    snap = await getDocs(txCol(uid));
+  } catch (e) {
+    return 0;
+  }
+  if (snap.metadata?.fromCache) return 0;
+  const groups = new Map();
+  for (const d of snap.docs) {
+    const t = d.data();
+    const k = !isManual(t) && sourceKey(t);
+    if (!k) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push({ id: d.id, t });
+  }
+  const remove = [];
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => (a.t.createdAt ?? Infinity) - (b.t.createdAt ?? Infinity) || (a.id < b.id ? -1 : 1));
+    const [keep, ...rest] = list;
+    rest.filter((c) => sameUserFields(c.t, keep.t)).forEach((c) => remove.push(c.id));
+  }
+  for (let i = 0; i < remove.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    remove.slice(i, i + BATCH_LIMIT).forEach((id) => batch.delete(doc(txCol(uid), id)));
+    await batch.commit();
+  }
+  await ReactNativeAsyncStorage.setItem(dedupeKey(uid), String(Date.now()));
+  if (remove.length) console.log('Removed', remove.length, 'duplicate transactions');
+  return remove.length;
 }
