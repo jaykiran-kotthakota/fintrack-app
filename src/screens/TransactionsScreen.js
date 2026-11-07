@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, SectionList, RefreshControl, TextInput, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, SectionList, RefreshControl, TextInput, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
@@ -8,6 +8,7 @@ import { useTransactions } from '../services/useTransactions';
 import { getAllCategories, subscribeCategoryChanges } from '../services/categories';
 import { Chip, Segmented, ScreenTitle, TxRow } from '../components/ui';
 import { dayHeader, dayKey, formatINR, monthKey, monthName } from '../utils/format';
+import { filterTransactions, filterChips, emptyFilterMessage, filteredTotal } from '../utils/filters';
 
 const TYPE_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -24,14 +25,22 @@ export default function TransactionsScreen({ navigation, route }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [syncedCategories, setSyncedCategories] = useState([]);
 
-  // Other screens can deep-link into a category (e.g. Insights → "Review transfers")
+  // Other screens deep-link with a filter, e.g. Insights → { category: 'Food & Dining', month: '2026-10' }
   useEffect(() => {
-    if (route.params?.category) {
-      setCategoryFilter(route.params.category);
-      setTypeFilter('debit');
-      navigation.setParams({ category: undefined });
-    }
-  }, [route.params?.category]);
+    const f = route.params?.filter || (route.params?.category && { category: route.params.category });
+    if (!f) return;
+    setCategoryFilter(f.category || null);
+    setMonthFilter(f.month || null);
+    setTypeFilter(f.type || (f.category ? 'debit' : 'all'));
+    navigation.setParams({ filter: undefined, category: undefined });
+  }, [route.params?.filter, route.params?.category]);
+
+  const activeFilter = { category: categoryFilter, month: monthFilter, type: typeFilter };
+  const clearChip = (key) => {
+    if (key === 'category') setCategoryFilter(null);
+    if (key === 'month') setMonthFilter(null);
+    if (!(key === 'category' ? monthFilter : categoryFilter)) setTypeFilter('all');
+  };
 
   // Keep categories in sync with Profile edits
   useEffect(() => {
@@ -52,10 +61,7 @@ export default function TransactionsScreen({ navigation, route }) {
   );
 
   const filtered = useMemo(() => {
-    let list = transactions;
-    if (monthFilter) list = list.filter((t) => monthKey(t.date) === monthFilter);
-    if (typeFilter !== 'all') list = list.filter((t) => t.type === typeFilter);
-    if (categoryFilter) list = list.filter((t) => t.category === categoryFilter);
+    let list = filterTransactions(transactions, activeFilter);
     const q = searchQuery.trim().toLowerCase();
     if (q) {
       list = list.filter((t) =>
@@ -84,9 +90,35 @@ export default function TransactionsScreen({ navigation, route }) {
       });
   }, [filtered]);
 
+  const chips = filterChips(activeFilter);
+  const totals = filteredTotal(filtered);
+
   const header = (
     <View>
       <ScreenTitle>Activity</ScreenTitle>
+      {chips.length > 0 && (
+        <View style={styles.activeWrap}>
+          <View style={styles.activeChips}>
+            {chips.map((c) => (
+              <Pressable
+                key={c.key}
+                accessibilityLabel={`Remove filter ${c.label}`}
+                onPress={() => clearChip(c.key)}
+                hitSlop={4}
+                style={[styles.activeChip, { backgroundColor: colors.primaryMuted, borderColor: colors.primary }]}
+              >
+                <Text style={[styles.activeChipText, { color: colors.text }]}>{c.label}</Text>
+                <Ionicons name="close" size={16} color={colors.text} style={{ marginLeft: 6 }} />
+              </Pressable>
+            ))}
+          </View>
+          <Text style={[styles.activeTotal, { color: colors.textMuted }]}>
+            {totals.count} transaction{totals.count === 1 ? '' : 's'}
+            {totals.spent ? ` · spent ${formatINR(totals.spent)}` : ''}
+            {totals.received ? ` · received ${formatINR(totals.received)}` : ''}
+          </Text>
+        </View>
+      )}
       <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <Ionicons name="search" size={20} color={colors.textMuted} />
         <TextInput
@@ -139,13 +171,18 @@ export default function TransactionsScreen({ navigation, route }) {
         )}
         contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
-        ListEmptyComponent={loaded && <Text style={[styles.empty, { color: colors.textMuted }]}>No transactions match.</Text>}
+        ListEmptyComponent={loaded && <Text style={[styles.empty, { color: colors.textMuted }]}>{searchQuery.trim() ? `Nothing matches "${searchQuery.trim()}"` : emptyFilterMessage(activeFilter)}</Text>}
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  activeWrap: { marginBottom: 16 },
+  activeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  activeChip: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
+  activeChipText: { fontFamily: fonts.sansMedium, fontSize: 15 },
+  activeTotal: { fontFamily: fonts.sans, fontSize: 15, marginTop: 10 },
   container: { flex: 1 },
   list: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 32, maxWidth: 720, width: '100%', alignSelf: 'center' },
   search: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 16 },

@@ -48,6 +48,7 @@ export default function InsightsScreen({ navigation }) {
   }, [transactions]);
 
   const top = items[0];
+  const openFilter = (filter) => navigation.navigate('Transactions', { filter });
   const isCurrent = latestMonth === monthKey(Date.now());
   const barColor = (i) => (i === 0 ? colors.primary : i === 1 ? colors.accent : colors.barMinor);
 
@@ -60,7 +61,7 @@ export default function InsightsScreen({ navigation }) {
         <ScreenTitle style={{ marginBottom: 8 }}>Insights</ScreenTitle>
         {top ? (
           <Text style={[styles.lede, { color: colors.textMuted }]}>
-            {monthName(latestMonth)}{isCurrent ? ' so far' : ''}. {shareSentence(top.pct)} went out as {categoryPhrase(top.name)}.
+            {latestMonth && monthName(latestMonth)}{isCurrent ? ' so far' : ''}. {shareSentence(top.pct)} went out as {categoryPhrase(top.name)}.
           </Text>
         ) : loaded && (
           <Text style={[styles.lede, { color: colors.textMuted }]}>Add or scan a few transactions to see where your money goes.</Text>
@@ -75,13 +76,19 @@ export default function InsightsScreen({ navigation }) {
               <Text style={[styles.totalValue, { color: colors.text }]}>{formatINR(total)}</Text>
             </View>
             {items.map((c, i) => (
-              <View key={c.name} style={styles.catRow}>
+              <Pressable
+                key={c.name}
+                accessibilityRole="button"
+                accessibilityLabel={`See ${c.name} transactions in ${monthName(latestMonth)}`}
+                onPress={() => openFilter({ category: c.name, month: latestMonth })}
+                style={({ pressed }) => [styles.catRow, pressed && { opacity: 0.6 }]}
+              >
                 <View style={styles.catLabelRow}>
                   <Text style={[styles.catName, { color: colors.text }]}>{c.name}</Text>
-                  <Text style={[styles.catPct, { color: colors.text }]}>{Math.max(Math.round(c.pct * 100), 1)}%</Text>
+                  <Text style={[styles.catPct, { color: colors.text }]}>{Math.max(Math.round(c.pct * 100), 1)}%  ›</Text>
                 </View>
                 <ProgressBar pct={c.pct} color={barColor(i)} />
-              </View>
+              </Pressable>
             ))}
           </Card>
         ) : (
@@ -89,7 +96,13 @@ export default function InsightsScreen({ navigation }) {
             <Text style={[styles.totalLabel, { color: colors.textMuted, marginBottom: 20 }]}>Spent per month</Text>
             <View style={styles.trendChart}>
               {trend.map((m, i) => (
-                <View key={m.key} style={styles.trendCol}>
+                <Pressable
+                  key={m.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`See transactions in ${monthName(m.key)}`}
+                  onPress={() => openFilter({ month: m.key })}
+                  style={({ pressed }) => [styles.trendCol, pressed && { opacity: 0.6 }]}
+                >
                   <Text style={[styles.trendAmount, { color: colors.textMuted }]} numberOfLines={1}>
                     {m.amount >= 1000 ? `${Math.round(m.amount / 1000)}k` : Math.round(m.amount)}
                   </Text>
@@ -97,7 +110,7 @@ export default function InsightsScreen({ navigation }) {
                     <View style={{ height: `${Math.max(m.pct * 100, 2)}%`, borderRadius: 6, backgroundColor: i === trend.length - 1 ? colors.primary : colors.barOther }} />
                   </View>
                   <Text style={[styles.trendLabel, { color: colors.textMuted }]}>{monthName(m.key, true).split(' ')[0]}</Text>
-                </View>
+                </Pressable>
               ))}
             </View>
           </Card>
@@ -111,7 +124,7 @@ export default function InsightsScreen({ navigation }) {
                 ? `${top.name === 'Transfer' ? 'Transfers' : 'Others'} are mostly uncategorised. Tag the big ones to see where that money really went.`
                 : `${top.name} was your biggest category this month. Check whether each payment was worth it.`}
             </Text>
-            <Pressable onPress={() => navigation.navigate('Transactions', { category: top.name })}>
+            <Pressable onPress={() => openFilter({ category: top.name, month: latestMonth })}>
               <Text style={[styles.tipLink, { color: isDarkMode ? colors.primary : '#8FCFB0' }]}>Review {categoryPhrase(top.name)} →</Text>
             </Pressable>
           </View>
@@ -129,7 +142,7 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 },
   totalLabel: { fontFamily: fonts.sans, fontSize: 15 },
   totalValue: { fontFamily: fonts.serif, fontSize: 32 },
-  catRow: { marginTop: 18 },
+  catRow: { marginTop: 10, paddingVertical: 8, minHeight: 44 },
   catLabelRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   catName: { fontFamily: fonts.sansMedium, fontSize: 15 },
   catPct: { fontFamily: fonts.sans, fontSize: 15 },
