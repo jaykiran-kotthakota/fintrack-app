@@ -27,6 +27,7 @@ import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { fontAssets, fonts } from './src/theme/fonts';
 import { NetworkProvider } from './src/services/networkMonitor';
 import OfflineBanner from './src/components/OfflineBanner';
+import UpdateBanner from './src/components/UpdateBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const Stack = createNativeStackNavigator();
@@ -214,6 +215,7 @@ function RootApp() {
   return (
       <View style={[styles.webContainer, { backgroundColor: colors.bg }]}>
         <OfflineBanner />
+        <UpdateBanner />
         <NavigationContainer theme={navTheme}>
           <StatusBar style={isDarkMode ? 'light' : 'dark'} />
           <Stack.Navigator key={user?.uid || 'signed-out'} initialRouteName={route === 'app' ? startRoute : undefined} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>

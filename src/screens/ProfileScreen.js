@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Share, Alert, Modal, TextInput, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, Share, Alert, Modal, TextInput, ActivityIndicator, Platform, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
@@ -10,7 +10,7 @@ import { auth, logout } from '../services/firebase';
 import { useTransactions } from '../services/useTransactions';
 import { getAllCategories, addCustomCategory, removeCategory } from '../services/categories';
 import { isDigestEnabled, setDigestEnabled, sendTestDigest } from '../services/notifications';
-import { currentVersionLabel, checkAndDownloadUpdate, applyUpdate } from '../services/appUpdates';
+import { currentVersionLabel, checkAndDownloadUpdate, applyUpdate, checkNativeRelease } from '../services/appUpdates';
 import { Card, Toggle, Segmented } from '../components/ui';
 import { initials, dayLabel, CURRENCIES, exportCsv } from '../utils/format';
 import { IMPORT_KINDS, availableImportKinds } from '../services/importer';
@@ -36,6 +36,7 @@ export default function ProfileScreen({ navigation }) {
   const [categories, setCategories] = useState([]);
   const [newCategory, setNewCategory] = useState('');
   const [updateState, setUpdateState] = useState('idle');
+  const [nativeRelease, setNativeRelease] = useState(null);
 
   useEffect(() => {
     isDigestEnabled().then(setWeeklyDigest);
@@ -86,22 +87,24 @@ export default function ProfileScreen({ navigation }) {
       return;
     }
     setUpdateState('checking');
-    try {
-      const result = await checkAndDownloadUpdate();
-      if (result === 'unsupported') {
-        setUpdateState('idle');
-        Alert.alert('Not available here', 'Updates only work in the installed app, not in Expo Go or development.');
-      } else {
-        setUpdateState(result);
-      }
-    } catch (e) {
+    const [ota, native] = await Promise.all([
+      checkAndDownloadUpdate().catch((e) => ({ error: e })),
+      checkNativeRelease(),
+    ]);
+    setNativeRelease(native.available ? native : null);
+    if (ota?.error) {
       setUpdateState('idle');
-      Alert.alert('Couldn\'t check for updates', e.message);
+      Alert.alert('Couldn\'t check for updates', ota.error.message);
+    } else if (ota === 'unsupported') {
+      setUpdateState(native.available ? 'idle' : 'unsupported');
+    } else {
+      setUpdateState(ota);
     }
   };
 
   const updateValue = {
     idle: 'Check',
+    unsupported: 'Not in dev builds',
     checking: null,
     latest: 'Up to date',
     downloaded: 'Restart to update',
@@ -308,13 +311,26 @@ export default function ProfileScreen({ navigation }) {
           </Row>
         </Card>
 
-        <SectionLabel>About</SectionLabel>
+        <SectionLabel>About & updates</SectionLabel>
+        {nativeRelease && (
+          <Card style={[styles.group, styles.releaseCard]}>
+            <Text style={[styles.rowLabel, { color: colors.text, fontFamily: fonts.sansSemi }]}>Version {nativeRelease.version} available</Text>
+            {!!nativeRelease.notes && <Text style={[styles.rowSub, { color: colors.textMuted, marginTop: 4 }]}>{nativeRelease.notes}</Text>}
+            <Pressable
+              onPress={() => Linking.openURL(nativeRelease.apkUrl)}
+              style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
+            >
+              <Text style={[styles.modalBtnText, { color: colors.onPrimary }]}>Download</Text>
+            </Pressable>
+          </Card>
+        )}
         <Card style={styles.group}>
+          <Row>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Version</Text>
+            <Value>{currentVersionLabel(APP_VERSION)}</Value>
+          </Row>
           <Row last onPress={updateState === 'checking' ? undefined : handleCheckUpdate}>
-            <View style={styles.flex}>
-              <Text style={[styles.rowLabel, { color: colors.text }]}>App update</Text>
-              <Text style={[styles.rowSub, { color: colors.textMuted }]}>{currentVersionLabel(APP_VERSION)}</Text>
-            </View>
+            <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Check for updates</Text>
             {updateState === 'checking'
               ? <ActivityIndicator color={colors.textMuted} />
               : <Text style={[styles.value, { color: updateState === 'downloaded' ? colors.primary : colors.textMuted }]}>{updateValue}</Text>}
@@ -490,4 +506,6 @@ const styles = StyleSheet.create({
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   modalBtn: { paddingVertical: 12, paddingHorizontal: 20, borderRadius: 14 },
   modalBtnText: { fontFamily: fonts.sansSemi, fontSize: 15 },
+  releaseCard: { paddingVertical: 16, marginBottom: 12 },
+  primaryBtn: { marginTop: 14, minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 });

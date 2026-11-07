@@ -19,8 +19,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1F5E47"
-      },
-      "runtimeVersion": "1.2.0"
+      }
     },
     "plugins": [
       "@react-native-google-signin/google-signin",
@@ -34,10 +33,9 @@
     "updates": {
       "url": "https://u.expo.dev/ef43d35e-b173-4b55-b659-da056c775fcc"
     },
-    "ios": {
-      "runtimeVersion": {
-        "policy": "appVersion"
-      }
+    "ios": {},
+    "runtimeVersion": {
+      "policy": "appVersion"
     }
   }
 }

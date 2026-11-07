@@ -1,4 +1,8 @@
 import * as Updates from 'expo-updates';
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Application from 'expo-application';
+import { compareRelease } from '../utils/updates';
 
 // Short description of what's running, e.g. "v1.1.0 · update of 22 Oct"
 export function currentVersionLabel(appVersion) {
@@ -22,4 +26,34 @@ export async function checkAndDownloadUpdate() {
 
 export function applyUpdate() {
   return Updates.reloadAsync();
+}
+
+// ---- Native APK layer (suite spec §6.2) ----
+
+export const RELEASES_URL = 'https://nudge-e8f56.web.app/releases.json';
+const LAST_CHECK_KEY = 'last_update_check_at';
+
+/** { available, version?, apkUrl?, notes? } — never throws; a missing/404 releases.json means "no update". */
+export async function checkNativeRelease(fetchFn = fetch) {
+  if (Platform.OS !== 'android') return { available: false };
+  try {
+    const res = await fetchFn(RELEASES_URL, { cache: 'no-store' });
+    if (!res.ok) return { available: false };
+    const body = await res.json();
+    return compareRelease(body?.fintrack, Application.nativeBuildVersion);
+  } catch (e) {
+    return { available: false };
+  }
+}
+
+/** Both layers, at most once per local calendar day. Null when already checked today. */
+export async function autoCheckUpdatesIfDue(fetchFn = fetch, now = Date.now()) {
+  const last = Number(await AsyncStorage.getItem(LAST_CHECK_KEY)) || 0;
+  if (last && new Date(last).toDateString() === new Date(now).toDateString()) return null;
+  await AsyncStorage.setItem(LAST_CHECK_KEY, String(now));
+  const [ota, native] = await Promise.all([
+    checkAndDownloadUpdate().catch(() => 'error'),
+    checkNativeRelease(fetchFn),
+  ]);
+  return { ota, native };
 }
