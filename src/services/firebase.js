@@ -67,7 +67,7 @@ export function subscribeAuth(callback) {
 // Local caches are per user so a different account on this device never sees them (I11)
 const cacheKey = (uid) => `cached_transactions:${uid}`;
 const queueKey = (uid) => `pending_writes:${uid}`;
-const LOCAL_USER_KEYS = ['user_profile', 'onboarding_done', 'cached_transactions', 'pending_writes'];
+const LOCAL_USER_KEYS = ['user_profile', 'onboarding_done', 'cached_transactions', 'pending_writes', 'cached_accounts', 'detected_accounts'];
 
 export async function logout() {
   const uid = auth.currentUser?.uid;

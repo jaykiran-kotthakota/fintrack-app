@@ -114,6 +114,7 @@ export function parseSms(sms) {
         type: pattern.type,
         merchant,
         bank: guessBank(sms.address, body),
+        ...(extractLast4(body) && { last4: extractLast4(body) }),
         raw: body,
         date: sms.date,
       };
@@ -131,4 +132,46 @@ export function parseSmsBatch(smsList) {
     .map(parseSms)
     .filter(Boolean)
     .sort((a, b) => b.date - a.date);
+}
+
+// "A/C *1234", "Acct XX123", "A/C X4483", "A/c no. XX1234", "Card XX1234", "Card 5011"
+const LAST4_RE = /\b(?:A\/c|Acct|Account|Card)(?:\s*no\.?)?\s*(?:ending\s*(?:in\s*)?)?[*xX]*\s*(\d{3,4})\b/i;
+
+/** The masked account/card digits a bank SMS quotes (3 or 4 digits, as the bank prints them). */
+export function extractLast4(body = '') {
+  const m = body.match(LAST4_RE);
+  return m ? m[1] : null;
+}
+
+// "Avl Bal Rs 12,345.67", "Available balance: INR 5,000", "Bal: Rs.1,234", "Available Bal in A/c XX1234 is Rs.1,200.00"
+const BALANCE_RE = /(?:Avl\.?\s*Bal(?:ance)?|Available\s+Bal(?:ance)?|\bBal)\b(?:\s+in\s+A\/c\s+\S+)?(?:\s+is)?\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s?([\d,]+(?:\.\d{1,2})?)/i;
+
+/** Balance quoted in a bank SMS, including balance-only alerts. null when none. */
+export function parseBalance(sms) {
+  const body = sms?.body || '';
+  const m = body.match(BALANCE_RE);
+  const last4 = extractLast4(body);
+  if (!m || !last4) return null;
+  return { last4, balance: parseFloat(m[1].replace(/,/g, '')), at: sms.date };
+}
+
+export const parseBalances = (smsList = []) => smsList.map(parseBalance).filter(Boolean);
+
+/** Bank accounts seen in SMS that the user hasn't added yet: [{ bankName, last4 }], first seen first. */
+export function detectAccounts(smsList = [], accounts = []) {
+  const known = new Set(accounts.map((a) => a.last4).filter(Boolean));
+  const seen = new Set();
+  const out = [];
+  smsList.forEach((sms) => {
+    const body = sms.body || '';
+    if (/OTP|one time password/i.test(body)) return;
+    const last4 = extractLast4(body);
+    if (!last4 || known.has(last4)) return;
+    const bankName = guessBank(sms.address || '', body);
+    const key = `${bankName}:${last4}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ bankName, last4 });
+  });
+  return out;
 }

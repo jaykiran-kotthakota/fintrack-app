@@ -1,4 +1,5 @@
 jest.mock('../smsReader', () => ({ readRecentSms: jest.fn(), requestSmsPermission: jest.fn(), hasSmsPermission: jest.fn() }));
+jest.mock('../accounts', () => ({ listAccounts: jest.fn(async () => []), updateAccounts: jest.fn() }));
 jest.mock('../firebase', () => ({ syncTransactions: jest.fn(), auth: { currentUser: { uid: 'u1' } } }));
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
@@ -74,5 +75,34 @@ describe('autoScanIfDue', () => {
     hasSmsPermission.mockResolvedValue(true);
     Platform.OS = 'web';
     expect(await autoScanIfDue('u1')).toBeNull();
+  });
+});
+
+describe('balances during the scan', () => {
+  const { listAccounts, updateAccounts } = require('../accounts');
+  const { getDetectedAccounts } = require('../smsScan');
+  const BAL = [{ address: 'VM-HDFCBK', date: 1760000000000, body: 'Sent Rs.250.00\nFrom HDFC Bank A/C *1234\nTo SWIGGY\nOn 20/10/26\nAvl Bal Rs 9,750.00\n' }];
+
+  test('updates a matching account with the SMS balance', async () => {
+    readRecentSms.mockResolvedValue(BAL);
+    syncTransactions.mockResolvedValue(1);
+    listAccounts.mockResolvedValue([{ id: 'a', kind: 'bank', last4: '1234', openingAt: '2025-01-01T00:00:00Z' }]);
+    await runSmsScan('u1');
+    expect(updateAccounts).toHaveBeenCalledWith([expect.objectContaining({ id: 'a', reportedBalance: 9750 })]);
+  });
+
+  test('remembers accounts seen in SMS but not added yet', async () => {
+    readRecentSms.mockResolvedValue(BAL);
+    syncTransactions.mockResolvedValue(1);
+    listAccounts.mockResolvedValue([]);
+    await runSmsScan('u1');
+    expect(await getDetectedAccounts('u1')).toEqual([{ bankName: 'HDFC', last4: '1234' }]);
+  });
+
+  test('an accounts failure never fails the scan', async () => {
+    readRecentSms.mockResolvedValue(BAL);
+    syncTransactions.mockResolvedValue(1);
+    listAccounts.mockRejectedValue(new Error('offline'));
+    await expect(runSmsScan('u1')).resolves.toEqual({ found: 1, added: 1 });
   });
 });

@@ -104,3 +104,20 @@ export function savingsProgress(acc, txs = []) {
   const target = acc.target || null;
   return { saved, target, percent: target ? Math.min(100, Math.round((saved / target) * 100)) : null };
 }
+
+/**
+ * Balances from SMS → account updates. For each account matched on last4 take the newest SMS
+ * balance, and update only when it is newer than the account's reportedAt (a newer manual edit wins).
+ */
+export function applyReportedBalances(accounts = [], balances = []) {
+  const updates = [];
+  accounts.forEach((acc) => {
+    if (!acc.last4 || acc.closed) return;
+    const newest = balances.filter((b) => b.last4 === acc.last4).sort((a, b) => b.at - a.at)[0];
+    if (!newest) return;
+    const current = ms(acc.reportedAt) ?? ms(acc.openingAt) ?? -Infinity;
+    if (newest.at <= current) return;
+    updates.push({ id: acc.id, reportedBalance: newest.balance, reportedAt: new Date(newest.at).toISOString(), reportedSource: 'sms' });
+  });
+  return updates;
+}
