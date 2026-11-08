@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Alert, Platform, ScrollView } from 'react-native';
+import { useDialog } from '../components/Dialog';
+import { View, Text, StyleSheet, Pressable, Platform, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
@@ -11,6 +12,7 @@ import { describeError } from '../utils/errors';
 
 export default function PermissionScreen({ navigation }) {
   const { colors } = useTheme();
+  const { notify } = useDialog();
   const [loading, setLoading] = useState(false);
 
   // Choosing to add payments by hand also counts: don't ask again on every launch (Task 7)
@@ -22,7 +24,7 @@ export default function PermissionScreen({ navigation }) {
 
   const handleScan = async () => {
     if (Platform.OS === 'web') {
-      Alert.alert('Web Mode', 'SMS scanning is not available on the web. Proceeding to Dashboard.');
+      notify({ title: 'Web Mode', message: 'SMS scanning is not available on the web. Proceeding to Dashboard.' });
       skip();
       return;
     }
@@ -31,7 +33,7 @@ export default function PermissionScreen({ navigation }) {
     try {
       const granted = await requestSmsPermission();
       if (!granted) {
-        Alert.alert('Permission needed', 'RupeeTrail can\'t auto-detect transactions without SMS access.');
+        notify({ title: 'Permission needed', message: 'RupeeTrail can\'t auto-detect transactions without SMS access.' });
         setLoading(false);
         return;
       }
@@ -46,7 +48,7 @@ export default function PermissionScreen({ navigation }) {
       console.log('Sync complete, navigating to Main');
       navigation.replace('Main');
     } catch (err) {
-      Alert.alert('Couldn\'t scan SMS', describeError(err, 'Scanning SMS'));
+      notify({ title: 'Couldn\'t scan SMS', message: describeError(err, 'Scanning SMS') });
     } finally {
       setLoading(false);
     }

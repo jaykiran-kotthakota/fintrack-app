@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Alert } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
+import { useDialog } from '../components/Dialog';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
@@ -13,6 +14,7 @@ export default function TransactionDetailsScreen({ route, navigation }) {
   // route.params is a snapshot from the list; re-read on focus so a saved edit shows up here (Task 6)
   const [transaction, setTransaction] = useState(route.params.transaction);
   const { colors } = useTheme();
+  const { confirm, notify } = useDialog();
 
   useEffect(() => navigation.addListener('focus', async () => {
     const fresh = await getTransaction(route.params.transaction.id).catch(() => null);
@@ -26,28 +28,22 @@ export default function TransactionDetailsScreen({ route, navigation }) {
     hour: '2-digit', minute: '2-digit', hour12: true
   });
 
-  const handleDelete = () => {
-    Alert.alert(
-      'Delete Transaction',
-      'Are you sure you want to delete this transaction?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setDeleting(true);
-            try {
-              await deleteTransaction(transaction.id);
-              navigation.goBack();
-            } catch (err) {
-              Alert.alert('Couldn\'t delete', describeError(err, 'Deleting this transaction'));
-              setDeleting(false);
-            }
-          }
-        }
-      ]
-    );
+  const handleDelete = async () => {
+    const ok = await confirm({
+      title: 'Delete this transaction?',
+      message: `${transaction.merchant || transaction.category} will be removed and won't come back on the next SMS scan.`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await deleteTransaction(transaction.id);
+      navigation.goBack();
+    } catch (err) {
+      setDeleting(false);
+      await notify({ title: 'Couldn\'t delete', message: describeError(err, 'Deleting this transaction') });
+    }
   };
 
   return (

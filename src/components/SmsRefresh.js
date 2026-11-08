@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, StyleSheet, ToastAndroid, Alert } from 'react-native';
+import { useDialog } from './Dialog';
+import { Animated, Easing, Platform, Pressable, StyleSheet, ToastAndroid } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { auth } from '../services/firebase';
@@ -21,6 +22,7 @@ let running = null; // one scan at a time across Home, Profile and the daily aut
  * With auto: true it also runs the once-a-day background scan on mount.
  */
 export function useSmsRefresh({ onDone, auto = false } = {}) {
+  const { notify } = useDialog();
   const [scanning, setScanning] = useState(false);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
@@ -34,7 +36,7 @@ export function useSmsRefresh({ onDone, auto = false } = {}) {
       if (result && !(quiet && !result.added)) toast(scanResultMessage(result));
       if (result) onDone?.();
     } catch (e) {
-      if (!quiet) Alert.alert('Couldn\'t read SMS', describeError(e, 'Reading SMS'));
+      if (!quiet) notify({ title: 'Couldn\'t read SMS', message: describeError(e, 'Reading SMS') });
     } finally {
       running = null;
       if (mounted.current) setScanning(false);
@@ -45,7 +47,7 @@ export function useSmsRefresh({ onDone, auto = false } = {}) {
     const uid = auth.currentUser?.uid;
     if (!uid) return null;
     if (!(await requestSmsPermission())) {
-      Alert.alert('SMS access is off', describeError({ code: 'sms-permission-denied' }, 'Reading SMS'));
+      notify({ title: 'SMS access is off', message: describeError({ code: 'sms-permission-denied' }, 'Reading SMS') });
       return null;
     }
     return runSmsScan(uid);

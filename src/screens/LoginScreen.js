@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ActivityIndicator, Alert } from 'react-native';
+import { useDialog } from '../components/Dialog';
+import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
@@ -12,19 +13,20 @@ import { describeError } from '../utils/errors';
 
 export default function LoginScreen() {
   const { colors } = useTheme();
+  const { notify } = useDialog();
   const [loading, setLoading] = useState(false);
   const { isOnline } = useNetworkStatus();
 
   const handleGuestLogin = async () => {
     if (!isOnline) {
-      Alert.alert('No Internet', 'Please connect to the internet to sign in.');
+      notify({ title: 'No Internet', message: 'Please connect to the internet to sign in.' });
       return;
     }
     setLoading(true);
     try {
       await signInAnonymously(auth);
     } catch (error) {
-      Alert.alert('Couldn\'t sign in', describeError(error, 'Sign-in'));
+      notify({ title: 'Couldn\'t sign in', message: describeError(error, 'Sign-in') });
     } finally {
       setLoading(false);
     }

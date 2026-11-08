@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, Alert, KeyboardAvoidingView, Platform, Modal } from 'react-native';
+import { useDialog } from '../components/Dialog';
+import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, KeyboardAvoidingView, Platform, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -19,6 +20,7 @@ const TYPE_OPTIONS = [
 
 export default function AddTransactionScreen({ route, navigation }) {
   const { colors, currency: entryCurrency } = useTheme();
+  const { notify } = useDialog();
   const editTransaction = route.params?.transaction;
   // An edited payment keeps the currency it was recorded in; new ones use the picked currency (I13)
   const currency = editTransaction ? editTransaction.currency || 'INR' : entryCurrency;
@@ -63,7 +65,7 @@ export default function AddTransactionScreen({ route, navigation }) {
       setNewCategoryName('');
       setShowAddCategoryModal(false);
     } else {
-      Alert.alert('Invalid or duplicate category');
+      notify({ title: 'Can\'t add that category', message: 'It\'s empty or already in your list.' });
     }
   };
 
@@ -98,7 +100,7 @@ export default function AddTransactionScreen({ route, navigation }) {
       }
       navigation.goBack();
     } catch (err) {
-      Alert.alert('Couldn\'t save', describeError(err, 'Saving this transaction'));
+      notify({ title: 'Couldn\'t save', message: describeError(err, 'Saving this transaction') });
     } finally {
       setSaving(false);
     }

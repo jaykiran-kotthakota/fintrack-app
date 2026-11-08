@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, Text, ActivityIndicator, Alert, StyleSheet } from 'react-native';
+import { useDialog } from './Dialog';
+import { Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
@@ -11,6 +12,7 @@ GoogleSignin.configure({
 });
 
 export default function GoogleSignInButton() {
+  const { notify } = useDialog();
   const [loading, setLoading] = useState(false);
 
   const handleGoogleLogin = async () => {
@@ -29,10 +31,10 @@ export default function GoogleSignInButton() {
       } else if (error.code === statusCodes.IN_PROGRESS) {
         // operation (e.g. sign in) is in progress already
       } else if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-        Alert.alert('Play Services Not Available', 'Google Play Services is required.');
+        notify({ title: 'Couldn\'t sign in', message: describeError({ code: 'PLAY_SERVICES_NOT_AVAILABLE' }, 'Google sign-in') });
       } else {
         console.error(error);
-        Alert.alert('Couldn\'t sign in', describeError(error, 'Google sign-in'));
+        notify({ title: 'Couldn\'t sign in', message: describeError(error, 'Google sign-in') });
       }
     } finally {
       setLoading(false);

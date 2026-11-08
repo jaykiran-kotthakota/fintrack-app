@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Share, Alert, Modal, TextInput, ActivityIndicator, Platform, Linking } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, Share, Modal, TextInput, ActivityIndicator, Platform, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
@@ -10,7 +10,8 @@ import { auth, logout } from '../services/firebase';
 import { useTransactions } from '../services/useTransactions';
 import { getAllCategories, addCustomCategory, removeCategory } from '../services/categories';
 import { isDigestEnabled, setDigestEnabled, sendTestDigest } from '../services/notifications';
-import { currentVersionLabel, checkAndDownloadUpdate, applyUpdate, checkNativeRelease } from '../services/appUpdates';
+import { currentVersionLabel, checkForUpdates, applyUpdate } from '../services/appUpdates';
+import { useDialog } from '../components/Dialog';
 import { Card, Toggle, Segmented } from '../components/ui';
 import { initials, dayLabel, CURRENCIES, exportCsv } from '../utils/format';
 import { IMPORT_KINDS, availableImportKinds } from '../services/importer';
@@ -25,6 +26,7 @@ const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label
 export default function ProfileScreen({ navigation }) {
   const user = auth.currentUser;
   const { colors, isDarkMode, toggleTheme, currency, setCurrency } = useTheme();
+  const { confirm, notify } = useDialog();
   const { transactions, reload } = useTransactions(navigation);
   const { scanning: smsScanning, refresh: refreshSms } = useSmsRefresh({ onDone: reload });
 
@@ -47,15 +49,13 @@ export default function ProfileScreen({ navigation }) {
   const handleDigestToggle = async (enabled) => {
     const ok = await setDigestEnabled(enabled, transactions);
     if (!ok) {
-      Alert.alert('Notifications are off', 'Allow notifications for RupeeTrail in your phone settings to get the weekly digest.');
+      notify({ title: 'Notifications are off', message: 'Allow notifications for RupeeTrail in your phone settings to get the weekly digest.' });
       return;
     }
     setWeeklyDigest(enabled);
     if (enabled) {
-      Alert.alert('Weekly digest on', 'You\'ll get a summary every Sunday at 9 AM.', [
-        { text: 'OK' },
-        { text: 'Send a test now', onPress: () => sendTestDigest(transactions) },
-      ]);
+      const test = await confirm({ title: 'Weekly digest on', message: 'You\'ll get a summary every Sunday at 9 AM.', confirmLabel: 'Send a test now', cancelLabel: 'OK' });
+      if (test) sendTestDigest(transactions);
     }
   };
 
@@ -64,23 +64,22 @@ export default function ProfileScreen({ navigation }) {
       setNewCategory('');
       setCategories(await getAllCategories());
     } else {
-      Alert.alert('Can\'t add that', 'It\'s empty or already in your list.');
+      notify({ title: 'Can\'t add that', message: 'It\'s empty or already in your list.' });
     }
   };
 
-  const handleRemoveCategory = (name) => {
-    Alert.alert(`Remove "${name}"?`, 'Past transactions keep this category. It just won\'t be offered for new ones.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: async () => {
-          await removeCategory(name);
-          setCategories(await getAllCategories());
-        },
-      },
-    ]);
+  const handleRemoveCategory = async (name) => {
+    const ok = await confirm({
+      title: `Remove "${name}"?`,
+      message: 'Past transactions keep this category. It just won\'t be offered for new ones.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
+    await removeCategory(name);
+    setCategories(await getAllCategories());
   };
+
 
   const handleCheckUpdate = async () => {
     if (updateState === 'downloaded') {
@@ -88,14 +87,11 @@ export default function ProfileScreen({ navigation }) {
       return;
     }
     setUpdateState('checking');
-    const [ota, native] = await Promise.all([
-      checkAndDownloadUpdate().catch((e) => ({ error: e })),
-      checkNativeRelease(),
-    ]);
+    const { ota, native, error } = await checkForUpdates();
     setNativeRelease(native.available ? native : null);
-    if (ota?.error) {
+    if (error) {
       setUpdateState('idle');
-      Alert.alert('Couldn\'t check for updates', describeError(ota.error, 'Checking for updates'));
+      await notify({ title: 'Couldn\'t check for updates', message: error });
     } else if (ota === 'unsupported') {
       setUpdateState(native.available ? 'idle' : 'unsupported');
     } else {
@@ -154,7 +150,7 @@ export default function ProfileScreen({ navigation }) {
 
   const handleSaveProfile = async () => {
     if (!editName.trim()) {
-      Alert.alert('Name is empty', 'Enter a name to save your profile.');
+      notify({ title: 'Name is empty', message: 'Enter a name to save your profile.' });
       return;
     }
     setSaving(true);
@@ -171,7 +167,7 @@ export default function ProfileScreen({ navigation }) {
 
       setShowEditModal(false);
     } catch (error) {
-      Alert.alert('Couldn\'t save profile', describeError(error, 'Saving your profile'));
+      notify({ title: 'Couldn\'t save profile', message: describeError(error, 'Saving your profile') });
     } finally {
       setSaving(false);
     }
@@ -195,7 +191,7 @@ export default function ProfileScreen({ navigation }) {
     try {
       await Share.share({ title: 'RupeeTrail export', message: csv });
     } catch (error) {
-      Alert.alert('Couldn\'t export', describeError(error, 'Export'));
+      notify({ title: 'Couldn\'t export', message: describeError(error, 'Export') });
     }
   };
 
@@ -306,7 +302,7 @@ export default function ProfileScreen({ navigation }) {
 
         <SectionLabel>Security</SectionLabel>
         <Card style={styles.group}>
-          <Row onPress={() => Alert.alert('App lock', 'Coming soon.')}>
+          <Row onPress={() => notify({ title: 'App lock', message: 'Coming soon.' })}>
             <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>App lock</Text>
             <Value chevron>Off</Value>
           </Row>
@@ -349,10 +345,15 @@ export default function ProfileScreen({ navigation }) {
           </View>
         )}
         <Pressable
-          onPress={() => Alert.alert('Sign out?', user?.isAnonymous ? 'You\'re a guest: transactions on this device are lost unless you sign in with Google first.' : 'You can sign back in any time.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Sign out', style: 'destructive', onPress: logout },
-          ])}
+          onPress={async () => {
+            const ok = await confirm({
+              title: 'Sign out?',
+              message: user?.isAnonymous ? 'You\'re a guest: transactions on this device are lost unless you sign in with Google first.' : 'You can sign back in any time.',
+              confirmLabel: 'Sign out',
+              destructive: true,
+            });
+            if (ok) logout();
+          }}
           style={styles.signOut}
         >
           <Text style={[styles.signOutText, { color: colors.danger }]}>Sign out</Text>

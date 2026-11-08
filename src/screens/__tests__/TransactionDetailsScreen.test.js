@@ -3,7 +3,9 @@ jest.mock('../../theme/ThemeContext', () => ({ useTheme: () => ({ colors: new Pr
 import React from 'react';
 import { create, act } from 'react-test-renderer';
 import TransactionDetailsScreen from '../TransactionDetailsScreen';
-import { getTransaction } from '../../services/firebase';
+import { getTransaction, deleteTransaction } from '../../services/firebase';
+import { render, fireEvent, act as rtlAct } from '@testing-library/react-native';
+import { DialogProvider } from '../../components/Dialog';
 
 test('Task 6 details screen shows the new category after returning from Edit', async () => {
   const tx = { id: 't1', amount: 250, type: 'debit', merchant: 'Swiggy', category: 'Food & Dining', date: 1760000000000, bank: 'HDFC' };
@@ -19,4 +21,14 @@ test('Task 6 details screen shows the new category after returning from Edit', a
   await act(async () => { await listeners.focus?.(); });
   expect(texts()).toContain('Health');
   expect(getTransaction).toHaveBeenCalledWith('t1');
+});
+
+test('delete asks through the in-app dialog, then deletes', async () => {
+  const tx = { id: 't9', amount: 250, type: 'debit', merchant: 'Swiggy', category: 'Food & Dining', date: 1760000000000, bank: 'HDFC' };
+  const navigation = { addListener: () => () => {}, navigate: jest.fn(), goBack: jest.fn() };
+  const r = render(<DialogProvider><TransactionDetailsScreen route={{ params: { transaction: tx } }} navigation={navigation} /></DialogProvider>);
+  await rtlAct(async () => { fireEvent.press(r.getByText('Delete')); });
+  expect(r.getByText('Delete this transaction?')).toBeTruthy();
+  await rtlAct(async () => { fireEvent.press(r.getByLabelText('Delete')); });
+  expect(deleteTransaction).toHaveBeenCalledWith('t9');
 });

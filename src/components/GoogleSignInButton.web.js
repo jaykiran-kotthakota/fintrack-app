@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useDialog } from './Dialog';
 import { Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
@@ -7,6 +8,7 @@ import { GoogleAuthProvider, signInWithPopup, linkWithPopup } from 'firebase/aut
 import { describeError } from '../utils/errors';
 
 export default function GoogleSignInButton() {
+  const { notify } = useDialog();
   const [loading, setLoading] = useState(false);
 
   const handleGoogleLogin = async () => {
@@ -22,9 +24,9 @@ export default function GoogleSignInButton() {
     } catch (error) {
       console.error('Web Google Sign-In Error:', error);
       if (error.message.includes('Cross-Origin-Opener-Policy') || error.message.includes('auth/argument-error')) {
-        alert('Local Development Error:\n\nExpo dev server blocks Firebase Auth popups via COOP security headers. Please use the "Continue as Guest" button for local UI development. Google Sign-In will work perfectly once deployed to Vercel!');
+        notify({ title: 'Google sign-in is blocked locally', message: 'Expo dev server blocks Firebase Auth popups via COOP security headers. Please use the "Continue as Guest" button for local UI development. Google Sign-In will work perfectly once deployed to Vercel!' });
       } else {
-        alert(describeError(error, 'Google sign-in'));
+        notify({ title: 'Couldn\'t sign in', message: describeError(error, 'Google sign-in') });
       }
     } finally {
       setLoading(false);
