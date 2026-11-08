@@ -128,6 +128,8 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            // Side-by-side "RupeeTrail (Dev)" that loads JS from Metro; never clashes with the EAS release install.
+            applicationIdSuffix ".dev"
         }
         release {
             // Caution! In production, you need to generate your own keystore file.
@@ -198,4 +200,10 @@ dependencies {
 if (rnVersion < versionToNumber(0, 75, 0)) {
     apply from: new File(["node", "--print", "require.resolve('@react-native-community/cli-platform-android/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim(), "../native_modules.gradle");
     applyNativeModulesAppBuildGradle(project)
+}
+
+// google-services.json only lists com.jaykiran.fintrack; skip it for the .dev debug app
+// (JS Firebase still works; native Google sign-in is unavailable in the dev app).
+tasks.configureEach { task ->
+    if (task.name == 'processDebugGoogleServices') task.enabled = false
 }

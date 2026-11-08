@@ -33,29 +33,20 @@
 
 ---
 
-### Task 1: Self-transfers excluded from spending
+### Task 1: "Self Transfer" category excluded from spending
 
-**Files:** `src/utils/money.js` (new), `src/utils/smsParser.js` (extract `accountLast4`), `src/screens/DashboardScreen.js`, `InsightsScreen.js`, `src/services/notifications.js` (digests). Test: `src/utils/__tests__/transfers.test.js`
+**Files:** `src/utils/money.js` (new), `src/services/categories.js` (ensure built-in category `Self Transfer`, icon `swap-horizontal`), `DashboardScreen.js`, `InsightsScreen.js`, `src/services/notifications.js` (digests), `src/utils/filters.js` totals. Test: `src/utils/__tests__/transfers.test.js`
 
 **Interfaces:**
-- `parseSms(body)` gains `accountLast4: string|null`, read from "A/c XX1234", "a/c no. ****1234" and "Card ending 1234".
-- `markTransfers(txs, ownAccounts) → txs`. It sets `type: 'transfer'` and `transferPairId` when:
-  - (a) a debit and a credit have the same amount, fall within 10 minutes of each other, and are on two different own accounts; or
-  - (b) the description matches `/self|own a\/c|to self|by self/i`; or
-  - (c) the user marked the transaction "This is a transfer" by hand.
-  - A manual `type` always wins over detection.
-- `spendingTotals(txs) → { spent, income, byCategory }`, which ignores `type === 'transfer'`.
+- `SELF_TRANSFER = 'Self Transfer'`; `isSelfTransfer(tx) → tx.category === SELF_TRANSFER`.
+- `spendingTotals(txs) → { spent, income, byCategory }` excluding self transfers; every existing total (Dashboard, Insights, digests, filtered totals) uses it.
+- Self transfers still appear in Activity, with a neutral grey amount and a "Self transfer" label, and are filterable.
 
-- [ ] **Step 1: Failing tests**
-  - A ₹5,000 debit from ••1234 at 10:00 and a ₹5,000 credit to ••9876 at 10:03, with both accounts own → both are transfers with the same pair id, and `spent` excludes them.
-  - A UPI ₹500 to "RAVI KUMAR" → stays a debit.
-  - "NEFT to self" → a transfer.
-  - A manual override `type: 'debit'` on a detected transfer → stays a debit.
-  - The parser extracts last-4 from each of the 4 bank fixtures.
-- [ ] **Step 2:** Run the tests and expect FAIL.
-- [ ] **Step 3:** Implement. Add a "Transfer" option to the transaction details type selector. The categorizer's existing "Transfer" category maps to `type: 'transfer'` only when (a), (b) or (c) holds.
-- [ ] **Step 4:** Run the tests and expect PASS.
-- [ ] **Step 5:** Commit `feat: self-transfers excluded from spending`.
+- [ ] **Step 1: Failing tests** — `spendingTotals` ignores a ₹5,000 debit and ₹5,000 credit categorised Self Transfer; a ₹500 UPI debit in "Transfer" still counts; byCategory has no "Self Transfer" key; digest "spent this week" excludes it; category picker lists "Self Transfer".
+- [ ] **Step 2:** run, expect FAIL.
+- [ ] **Step 3:** implement; replace every ad-hoc sum with `spendingTotals`.
+- [ ] **Step 4:** run, expect PASS.
+- [ ] **Step 5:** commit `feat: Self Transfer category excluded from spending`
 
 ### Task 2: Accounts model (bank, card, savings, loan, credit)
 
@@ -105,7 +96,7 @@
 - [ ] **Step 4:** Run the tests and expect PASS.
 - [ ] **Step 5:** Commit `feat: balances from bank SMS`.
 
-### Task 4: Money tab ("everything in one place")
+### Task 4: Money tab replaces Insights (Overview + Insights)
 
 **Files:** `src/screens/MoneyScreen.js`, `src/screens/AccountDetailsScreen.js`, `App.js` (tab plus routes). Test: `src/screens/__tests__/Money.test.js`
 
