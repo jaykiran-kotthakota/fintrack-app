@@ -3,13 +3,13 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:**
-- **Spending totals:** transfers between the user's own accounts never count as spending or income.
-- **New "Money" tab:** accounts, savings, loans and credits (money lent or borrowed) in one place.
+- **Spending totals:** transactions the user categorises as **Self Transfer** never count as spending or income.
+- **Money tab replaces the Insights tab:** Overview (accounts, savings, loans, credits, net worth) + Insights inside it.
 - **Balance:** a present balance built from the data the user already has, with system dialogs replaced by in-app ones.
 
 **Architecture:**
 - **Accounts:** a new `accounts` collection (`users/{uid}/accounts/{id}`) holds bank accounts, cards, savings, loans and IOUs.
-- **Linking:** transactions link to an account by the card or account last-4 digits found in SMS. A transfer between two of the user's accounts is marked `type: 'transfer'` and excluded from spending.
+- **Linking:** transactions link to an account by the card or account last-4 digits found in SMS (for balances only — self-transfer is decided by the user's category, not detected).
 - **Balances:** the latest "Avl Bal" quoted in bank SMS updates the matching account automatically. Otherwise the balance is the opening balance plus credits minus debits since it was set.
 - **Pure logic:** all calculations live in `src/utils/money.js` and are unit-tested.
 
@@ -19,14 +19,16 @@
 
 ## Global Constraints
 - Work on branch `round3`, cut from `ux-2026-11`.
-- **Tabs:** "Money" replaces nothing. It becomes the 4th tab, between Insights and Profile; the pill holds 4 tabs plus "+". Icon `wallet` / `wallet-outline`.
+- **User decision 2026-11-08 — tabs:** the existing **Insights tab becomes "Money"** (icon `wallet` / `wallet-outline`), same position, tab count unchanged. Inside it a segmented control switches **Overview** and **Insights** (current Insights content unchanged, drill-down to Activity still works).
+- **User decision 2026-11-08 — self transfer:** only transactions whose category is "Self Transfer" (chosen by the user) are excluded. No automatic detection.
+- **User decision 2026-11-08 — Firebase:** n/a for FinTrack (keeps `fintrack-efb60`). Loan EMIs default to transfers to the loan account (not spending).
 - **Amounts:** stored as numbers in rupees (₹), with no float formatting drift; display with `formatCurrency`.
-- **Self-transfers:** never included in "Spent", "Income", the category totals or the digests.
+- **Self Transfer category:** never included in "Spent", "Income", category totals, filtered totals or digests.
 - **System dialogs:** none anywhere in `src/` (spec §8). The `useDialog` component is copied from Nudge.
 
 ## Review Focus
-1. **A UPI transfer to a person (not to self) stays spending:** only a match against the user's own accounts makes something a transfer (Task 1).
-2. **Two SMS for one self-transfer** (a debit from account A and a credit to account B): they are paired and both excluded, not double-counted (Task 1).
+1. **Changing a category to "Self Transfer" and back:** Spent/Income and Insights update immediately (Task 1).
+2. **Only one leg categorised:** a self transfer whose credit leg is still "Transfer" keeps counting that leg as income until the user recategorises it (Task 1).
 3. **A balance SMS older than a manual balance edit:** it must not overwrite the newer edit (Task 3).
 4. **A loan payment:** it reduces the outstanding loan, and counts as spending only if the user says interest counts. Default: the payment is a transfer to the loan account (Task 2).
 5. **No accounts set up yet:** the Money tab shows a specific empty state with one primary "Add an account", plus "Detected from your SMS: HDFC ••1234, ICICI ••9876" suggestions (Task 4).
@@ -98,9 +100,10 @@
 
 ### Task 4: Money tab replaces Insights (Overview + Insights)
 
-**Files:** `src/screens/MoneyScreen.js`, `src/screens/AccountDetailsScreen.js`, `App.js` (tab plus routes). Test: `src/screens/__tests__/Money.test.js`
+**Files:** `src/screens/MoneyScreen.js` (segmented Overview | Insights; Insights renders the existing InsightsScreen content), `src/screens/AccountDetailsScreen.js`, `App.js` (tab `Insights` → `Money`). Test: `src/screens/__tests__/Money.test.js`
 
 - [ ] **Step 1: Failing tests**
+  - The tab bar shows "Money" and no "Insights"; the Insights segment renders the charts and tapping a category still opens Activity filtered.
   - With accounts, the screen shows a "Net worth" card and the sections "Bank accounts", "Savings", "Loans & cards" and "Money lent / borrowed", each with a balance.
   - Tapping an account opens its details, with linked transactions filtered by the account.
   - Empty state: "Add your first account" (primary) plus detected-account chips that pre-fill the form.
