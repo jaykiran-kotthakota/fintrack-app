@@ -3,6 +3,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { categoryColors } from '../theme/colors';
 import { fonts } from '../theme/fonts';
+import { isSelfTransfer } from '../utils/money';
 import { initials, signedINR, formatINR } from '../utils/format';
 
 export function Avatar({ name, category, size = 40 }) {
@@ -19,6 +20,8 @@ export function Avatar({ name, category, size = 40 }) {
 export function TxRow({ tx, meta, onPress, decimals = 0, last }) {
   const { colors } = useTheme();
   const isCredit = tx.type === 'credit';
+  const selfTransfer = isSelfTransfer(tx);
+  const amountColor = selfTransfer ? colors.textMuted : isCredit ? colors.success : colors.text;
   return (
     <Pressable
       onPress={onPress}
@@ -27,9 +30,9 @@ export function TxRow({ tx, meta, onPress, decimals = 0, last }) {
       <Avatar name={tx.merchant || tx.category} category={tx.category} />
       <View style={{ flex: 1, marginLeft: 14 }}>
         <Text style={[styles.txName, { color: colors.text }]} numberOfLines={1}>{tx.merchant || tx.category}</Text>
-        <Text style={[styles.txMeta, { color: colors.textMuted }]} numberOfLines={1}>{meta}</Text>
+        <Text style={[styles.txMeta, { color: colors.textMuted }]} numberOfLines={1}>{selfTransfer ? `Self transfer${meta ? ` · ${meta}` : ''}` : meta}</Text>
       </View>
-      <Text style={[styles.txAmount, { color: isCredit ? colors.success : colors.text }]}>
+      <Text style={[styles.txAmount, { color: amountColor }]}>
         {signedINR(tx, decimals)}
       </Text>
     </Pressable>

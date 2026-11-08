@@ -8,6 +8,7 @@ import { auth } from '../services/firebase';
 import { useNetworkStatus } from '../services/networkMonitor';
 import { useTransactions } from '../services/useTransactions';
 import { SmsRefreshButton } from '../components/SmsRefresh';
+import { spendingTotals } from '../utils/money';
 import { Card, Chip, TxRow } from '../components/ui';
 import {
   monthKey, monthName, formatINR, splitINR, dayLabel, initials, categoryBreakdown, categoryPhrase,
@@ -38,7 +39,7 @@ export default function DashboardScreen({ navigation }) {
     [transactions, selectedMonth]
   );
 
-  const received = monthTx.filter((t) => t.type === 'credit').reduce((s, t) => s + t.amount, 0);
+  const { income: received } = useMemo(() => spendingTotals(monthTx), [monthTx]);
   const { total: spent, items: breakdown } = useMemo(() => categoryBreakdown(monthTx), [monthTx]);
   const [whole, frac] = splitINR(spent);
 

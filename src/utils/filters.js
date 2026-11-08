@@ -1,3 +1,4 @@
+import { spendingTotals } from './money';
 import { monthKey } from './format';
 
 export { monthKey };
@@ -33,8 +34,6 @@ export function emptyFilterMessage({ category, month, type } = {}) {
 }
 
 export function filteredTotal(txs) {
-  let spent = 0;
-  let received = 0;
-  txs.forEach((t) => { if (t.type === 'credit') received += t.amount; else spent += t.amount; });
-  return { spent, received, count: txs.length };
+  const { spent, income } = spendingTotals(txs);
+  return { spent, received: income, count: txs.length };
 }

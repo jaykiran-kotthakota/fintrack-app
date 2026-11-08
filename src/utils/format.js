@@ -1,3 +1,4 @@
+import { spendingTotals } from './money';
 export function monthKey(date) {
   const d = new Date(date);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -90,13 +91,9 @@ export function initials(name = '') {
 }
 
 // Debit totals per category, largest first: [{ name, amount, pct }]
+// Self Transfer is excluded (see spendingTotals).
 export function categoryBreakdown(transactions) {
-  const map = {};
-  let total = 0;
-  transactions.filter((t) => t.type === 'debit').forEach((t) => {
-    map[t.category] = (map[t.category] || 0) + t.amount;
-    total += t.amount;
-  });
+  const { spent: total, byCategory: map } = spendingTotals(transactions);
   return {
     total,
     items: Object.entries(map)

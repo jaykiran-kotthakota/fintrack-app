@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isSelfTransfer } from '../utils/money';
 import { formatINR, categoryBreakdown, categoryPhrase } from '../utils/format';
 
 const DIGEST_KEY = 'weekly_digest_enabled';
@@ -43,7 +44,7 @@ function nextSundays(count) {
   return result;
 }
 
-function summarise(transactions) {
+export function summarise(transactions) {
   const weekAgo = Date.now() - 7 * 86400000;
   const week = transactions.filter((t) => t.date >= weekAgo);
   const { total, items } = categoryBreakdown(week);
@@ -51,7 +52,7 @@ function summarise(transactions) {
     return 'No spending recorded this week. Open RupeeTrail to add anything we missed.';
   }
   const top = items[0];
-  return `You spent ${formatINR(total)} across ${week.length} payments. Most went to ${categoryPhrase(top.name)} (${Math.round(top.pct * 100)}%).`;
+  return `You spent ${formatINR(total)} across ${week.filter((t) => t.type === 'debit' && !isSelfTransfer(t)).length} payments. Most went to ${categoryPhrase(top.name)} (${Math.round(top.pct * 100)}%).`;
 }
 
 export async function cancelDigest() {

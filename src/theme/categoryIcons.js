@@ -9,6 +9,7 @@ export const categoryIcons = {
   'Salary': 'cash',
   'Salary / Income': 'cash-outline',
   'Transfer': 'swap-horizontal-outline',
+  'Self Transfer': 'swap-horizontal',
   'Software & Cloud': 'cloud-outline',
   'Credit Card / Wallet': 'card-outline',
   'Others': 'ellipsis-horizontal-outline',

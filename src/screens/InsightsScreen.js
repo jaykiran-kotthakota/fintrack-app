@@ -5,6 +5,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
 import { useTransactions } from '../services/useTransactions';
 import { Card, ProgressBar, ScreenTitle, Segmented } from '../components/ui';
+import { spendingTotals } from '../utils/money';
 import { monthKey, monthName, formatINR, categoryBreakdown, categoryPhrase } from '../utils/format';
 
 const VIEW_OPTIONS = [
@@ -39,9 +40,8 @@ export default function InsightsScreen({ navigation }) {
       months.push(monthKey(new Date(now.getFullYear(), now.getMonth() - i, 1)));
     }
     const totals = Object.fromEntries(months.map((m) => [m, 0]));
-    transactions.forEach((t) => {
-      const k = monthKey(t.date);
-      if (t.type === 'debit' && k in totals) totals[k] += t.amount;
+    months.forEach((m) => {
+      totals[m] = spendingTotals(transactions.filter((t) => monthKey(t.date) === m)).spent;
     });
     const max = Math.max(...Object.values(totals), 1);
     return months.map((m) => ({ key: m, amount: totals[m], pct: totals[m] / max }));
