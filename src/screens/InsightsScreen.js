@@ -20,9 +20,26 @@ function shareSentence(pct) {
   return `${Math.round(pct * 100)}% of your spending`;
 }
 
+// Standalone screen (kept for deep links); the Money tab renders InsightsContent directly.
 export default function InsightsScreen({ navigation }) {
-  const { colors, isDarkMode } = useTheme();
+  const { colors } = useTheme();
   const { transactions, refreshing, loaded, reload } = useTransactions(navigation);
+  return (
+    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
+      >
+        <ScreenTitle style={{ marginBottom: 8 }}>Insights</ScreenTitle>
+        <InsightsContent navigation={navigation} transactions={transactions} loaded={loaded} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+/** Categories / Trends charts; tapping a category or month opens Activity filtered. */
+export function InsightsContent({ navigation, transactions, loaded }) {
+  const { colors, isDarkMode } = useTheme();
   const [view, setView] = useState('categories');
 
   const latestMonth = useMemo(
@@ -53,12 +70,7 @@ export default function InsightsScreen({ navigation }) {
   const barColor = (i) => (i === 0 ? colors.primary : i === 1 ? colors.accent : colors.barMinor);
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
-      >
-        <ScreenTitle style={{ marginBottom: 8 }}>Insights</ScreenTitle>
+    <View>
         {top ? (
           <Text style={[styles.lede, { color: colors.textMuted }]}>
             {latestMonth && monthName(latestMonth)}{isCurrent ? ' so far' : ''}. {shareSentence(top.pct)} went out as {categoryPhrase(top.name)}.
@@ -129,8 +141,7 @@ export default function InsightsScreen({ navigation }) {
             </Pressable>
           </View>
         )}
-      </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

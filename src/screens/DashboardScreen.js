@@ -110,7 +110,7 @@ export default function DashboardScreen({ navigation }) {
             <Card style={styles.whereCard}>
               <View style={styles.rowBetween}>
                 <Text style={[styles.cardTitle, { color: colors.text }]}>Where it went</Text>
-                <Pressable onPress={() => navigation.navigate('Insights')}>
+                <Pressable onPress={() => navigation.navigate('Money', { segment: 'insights' })}>
                   <Text style={[styles.link, { color: colors.primary }]}>Insights</Text>
                 </Pressable>
               </View>

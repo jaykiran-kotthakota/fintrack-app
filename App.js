@@ -11,7 +11,9 @@ import { Ionicons } from '@expo/vector-icons';
 import PermissionScreen from './src/screens/PermissionScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import TransactionsScreen from './src/screens/TransactionsScreen';
-import InsightsScreen from './src/screens/InsightsScreen';
+import MoneyScreen from './src/screens/MoneyScreen';
+import AccountDetailsScreen from './src/screens/AccountDetailsScreen';
+import { TABS } from './src/navigation/tabs';
 import ProfileScreen from './src/screens/ProfileScreen';
 import AddTransactionScreen from './src/screens/AddTransactionScreen';
 import TransactionDetailsScreen from './src/screens/TransactionDetailsScreen';
@@ -29,17 +31,12 @@ import { fontAssets, fonts } from './src/theme/fonts';
 import { NetworkProvider } from './src/services/networkMonitor';
 import OfflineBanner from './src/components/OfflineBanner';
 import UpdateBanner from './src/components/UpdateBanner';
+import { DialogProvider } from './src/components/Dialog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const TABS = {
-  Dashboard: { label: 'Home', active: 'home', inactive: 'home-outline' },
-  Transactions: { label: 'Activity', active: 'list', inactive: 'list-outline' },
-  Insights: { label: 'Insights', active: 'bar-chart', inactive: 'bar-chart-outline' },
-  Profile: { label: 'Profile', active: 'person', inactive: 'person-outline' },
-};
 
 function useTabPress(state, navigation) {
   return (route, index) => {
@@ -162,7 +159,7 @@ function MainTabs() {
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
       <Tab.Screen name="Transactions" component={TransactionsScreen} />
-      <Tab.Screen name="Insights" component={InsightsScreen} />
+      <Tab.Screen name="Money" component={MoneyScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
@@ -230,6 +227,11 @@ function RootApp() {
         options={{ presentation: 'modal' }}
       />
       <Stack.Screen
+        name="AccountDetails"
+        component={AccountDetailsScreen}
+        options={{ presentation: 'modal' }}
+      />
+      <Stack.Screen
         name="AccountForm"
         component={AccountFormScreen}
         options={{ presentation: 'modal' }}
@@ -273,7 +275,9 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <NetworkProvider>
-          <RootApp />
+          <DialogProvider>
+            <RootApp />
+          </DialogProvider>
         </NetworkProvider>
       </ThemeProvider>
     </SafeAreaProvider>

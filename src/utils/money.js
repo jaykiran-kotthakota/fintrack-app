@@ -48,6 +48,9 @@ function effect(acc, tx) {
   return own ? ownSign : -ownSign;
 }
 
+/** True when the transaction belongs to this account (by last4 or accountId). */
+export const isLinked = (acc, tx) => effect(acc, tx) !== 0;
+
 /** Present balance (amount owed for loans, cards and borrowed). */
 export function accountBalance(acc, txs = []) {
   const reportedAt = ms(acc.reportedAt);
