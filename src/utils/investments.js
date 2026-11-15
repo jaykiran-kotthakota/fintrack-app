@@ -18,7 +18,12 @@ export const INVESTMENT_COLORS = {
 export const typeInfo = (key) => INVESTMENT_TYPES.find((t) => t.key === key) || INVESTMENT_TYPES[6];
 
 const DAY = 86400000;
-const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return { y, m: m - 1, d }; };
+// Missing or malformed dates (old/imported data) count as "today" so valuation never throws.
+const parse = (s) => {
+  const [y, m, d] = String(s || '').split('-').map(Number);
+  if (!y || !m || !d) { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth(), d: t.getDate() }; }
+  return { y, m: m - 1, d };
+};
 const toMs = (s) => { const { y, m, d } = parse(s); return Date.UTC(y, m, d); };
 const fmt = (y, m, d) => { const t = new Date(Date.UTC(y, m, d)); return t.toISOString().slice(0, 10); };
 const lastDay = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();

@@ -93,6 +93,7 @@ export async function runSmsScan(uid, days = 90) {
     error: res.error,
     found: parsed.length,
     added: res.queued ? null : res.created,
+    pendingReason: res.pendingReason || null,
   };
   await saveReport(uid, report);
   return report;
@@ -107,7 +108,8 @@ export async function autoScanIfDue(uid) {
 }
 
 /** "Added 3 new transactions" / "No new transactions" / offline note */
-export function scanResultMessage({ added, found }) {
+export function scanResultMessage({ added, found, pendingReason }) {
+  if (added == null && pendingReason === 'slow') return `Saving ${found} transaction${found === 1 ? '' : 's'} in the background — they’ll appear in a moment.`;
   if (added == null) return `Found ${found} transaction${found === 1 ? '' : 's'}. They'll sync when you're online.`;
   if (added === 0) return 'No new transactions';
   return `Added ${added} new transaction${added === 1 ? '' : 's'}`;

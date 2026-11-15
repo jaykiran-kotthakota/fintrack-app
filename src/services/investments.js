@@ -41,11 +41,22 @@ export async function listInvestments() {
   }
   const pending = cached.filter((a) => a._pending || a._deleted);
   const byId = new Map(server.map((a) => [a.id, a]));
+  // Anything whose retry didn't land stays in the cache with its flag, so it's retried next time
+  // instead of being dropped (a rejected write would otherwise be lost for good).
+  const stillPending = new Map();
   for (const a of pending) {
-    if (a._deleted) { await tryWrite(deleteDoc(doc(col(uid), a.id))); byId.delete(a.id); } else if (await tryWrite(setDoc(doc(col(uid), a.id), strip(a)))) byId.set(a.id, strip(a));
+    if (a._deleted) {
+      if (!(await tryWrite(deleteDoc(doc(col(uid), a.id))))) stillPending.set(a.id, { id: a.id, _deleted: true });
+      byId.delete(a.id);
+    } else if (await tryWrite(setDoc(doc(col(uid), a.id), strip(a)))) {
+      byId.set(a.id, strip(a));
+    } else {
+      byId.set(a.id, strip(a));
+      stillPending.set(a.id, { ...a, _pending: true });
+    }
   }
   const list = [...byId.values()];
-  await writeCache(uid, list);
+  await writeCache(uid, [...list.map((a) => stillPending.get(a.id) || a), ...[...stillPending.values()].filter((a) => a._deleted)]);
   return list;
 }
 

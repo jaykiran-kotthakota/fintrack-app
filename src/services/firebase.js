@@ -285,10 +285,20 @@ export async function getSyncStatus(uid) {
 // Online, a full 90-day scan can take longer than the timeout; the commit keeps running,
 // so once it lands its queued copy is dropped again (otherwise every refresh re-queued
 // the whole scan and "pending" grew by hundreds per tap).
+// Commits still running after their 4 s race. A flush waits for them first, otherwise it would
+// read "what exists" before they land and re-send their CREATEs over the user's later edits.
+const inFlight = new Set();
+
 async function writeOrQueue(uid, writes) {
   let timer;
   let error = null;
+  let pendingReason = 'slow';
   const commit = commitWrites(uid, writes);
+  // Only new-transaction (CREATE) commits can be re-sent over later edits; edits never need waiting for.
+  if (writes.some((w) => w.action === 'CREATE')) {
+    inFlight.add(commit);
+    commit.then(() => inFlight.delete(commit), () => inFlight.delete(commit));
+  }
   try {
     const res = await Promise.race([
       commit,
@@ -305,13 +315,15 @@ async function writeOrQueue(uid, writes) {
     );
   } catch (err) {
     console.log('Write failed, queuing offline', err?.message);
-    await recordSyncError(uid, '[sync] commit failed', err);
+    const offline = /offline/i.test(err?.message || '');
+    pendingReason = offline ? 'offline' : 'error';
+    if (!offline) await recordSyncError(uid, '[sync] commit failed', err);
     error = err?.code ? String(err.code) : err?.message || 'unknown';
   } finally {
     clearTimeout(timer);
   }
   await queuePendingWrites(uid, writes);
-  return { created: 0, skippedExisting: 0, queued: writes.length, error };
+  return { created: 0, skippedExisting: 0, queued: writes.length, error, pendingReason };
 }
 
 // Returns { created, skippedExisting, queued, error }
@@ -363,6 +375,8 @@ async function doFlush() {
   await auth.authStateReady?.();
   const uid = auth.currentUser?.uid;
   if (!uid) return;
+  // Bounded: an offline commit never settles until reconnect, and the flush must not hang on it.
+  if (inFlight.size) await Promise.race([Promise.allSettled([...inFlight]), new Promise((r) => setTimeout(r, 20000))]);
   const writes = compactQueue(await readQueue(uid));
   if (writes.length === 0) return;
   try {
@@ -378,7 +392,8 @@ async function doFlush() {
     await clearSyncError(uid);
     console.log('[sync] flushed', writes.length, 'queued writes');
   } catch (err) {
-    await recordSyncError(uid, '[sync] flush failed', err);
+    // Being offline isn't an error worth a red pill; it just waits.
+    if (!/^offline/i.test(err?.message || '')) await recordSyncError(uid, '[sync] flush failed', err);
   }
 }
 
