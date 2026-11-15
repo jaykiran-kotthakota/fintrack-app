@@ -1,5 +1,5 @@
 import { PermissionsAndroid, Platform } from 'react-native';
-import SmsAndroid from 'react-native-get-sms-android';
+import SmsInbox from '../../modules/sms-inbox';
 
 export async function requestSmsPermission() {
   if (Platform.OS !== 'android') return false;
@@ -22,24 +22,12 @@ export async function hasSmsPermission() {
 }
 
 /**
- * Reads inbox SMS from the last `days` days.
+ * Reads inbox SMS from the last `days` days, newest first (at most 2000).
  * @returns {Promise<Array<{address: string, body: string, date: number}>>}
  */
-export function readRecentSms(days = 90) {
-  return new Promise((resolve, reject) => {
-    const minDate = Date.now() - days * 24 * 60 * 60 * 1000;
-    const filter = {
-      box: 'inbox',
-      minDate,
-      maxCount: 2000,
-    };
-    SmsAndroid.list(
-      JSON.stringify(filter),
-      (fail) => reject(new Error(fail)),
-      (count, smsListJson) => {
-        const list = JSON.parse(smsListJson);
-        resolve(list.map((s) => ({ address: s.address, body: s.body, date: Number(s.date) })));
-      }
-    );
-  });
+export async function readRecentSms(days = 90) {
+  if (!SmsInbox) throw new Error('SMS reading needs the Android app (not available in this build).');
+  const minDate = Date.now() - days * 24 * 60 * 60 * 1000;
+  const list = await SmsInbox.list(minDate, 2000);
+  return list.map((s) => ({ address: s.address, body: s.body, date: Number(s.date) }));
 }

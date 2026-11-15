@@ -124,7 +124,7 @@ export function parseSms(sms) {
 }
 
 /**
- * Parses a batch of raw SMS objects (as returned by react-native-get-sms-android)
+ * Parses a batch of raw SMS objects (as returned by modules/sms-inbox)
  * and returns only the ones that look like transactions.
  */
 export function parseSmsBatch(smsList) {
