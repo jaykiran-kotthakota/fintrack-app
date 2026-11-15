@@ -49,7 +49,7 @@ export default function MoneyScreen({ navigation, route }) {
           <Segmented options={SEGMENTS} value={segment} onChange={setSegment} />
         </View>
         {segment === 'insights' ? (
-          <InsightsContent navigation={navigation} transactions={transactions} loaded={loaded} />
+          <InsightsContent navigation={navigation} transactions={transactions} loaded={loaded} month={route?.params?.month} />
         ) : (
           <Overview navigation={navigation} accounts={accounts} detected={detected} transactions={transactions} loaded={accountsLoaded} />
         )}

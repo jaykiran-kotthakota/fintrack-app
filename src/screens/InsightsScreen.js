@@ -38,14 +38,16 @@ export default function InsightsScreen({ navigation }) {
 }
 
 /** Categories / Trends charts; tapping a category or month opens Activity filtered. */
-export function InsightsContent({ navigation, transactions, loaded }) {
+// month: 'YYYY-MM' to show (e.g. the month picked on Home); defaults to the latest month with data
+export function InsightsContent({ navigation, transactions, loaded, month }) {
   const { colors, isDarkMode } = useTheme();
   const [view, setView] = useState('categories');
 
-  const latestMonth = useMemo(
+  const newestMonth = useMemo(
     () => transactions.reduce((max, t) => (monthKey(t.date) > max ? monthKey(t.date) : max), ''),
     [transactions]
   );
+  const latestMonth = month || newestMonth;
   const monthTx = useMemo(() => transactions.filter((t) => monthKey(t.date) === latestMonth), [transactions, latestMonth]);
   const { total, items } = useMemo(() => categoryBreakdown(monthTx), [monthTx]);
 
