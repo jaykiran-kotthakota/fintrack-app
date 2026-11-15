@@ -11,6 +11,10 @@ export const INVESTMENT_TYPES = [
   { key: 'retirement', label: 'PPF / EPF / NPS', icon: 'umbrella' },
   { key: 'other', label: 'Other', icon: 'ellipsis-horizontal' },
 ];
+// Allocation-bar / icon colours per type (readable white icon on each).
+export const INVESTMENT_COLORS = {
+  stock: '#2F6FB0', mf: '#7A4FB5', fd: '#1F7A5C', rd: '#3E8E8A', gold: '#B08A1F', retirement: '#B4612F', other: '#6B6B6B',
+};
 export const typeInfo = (key) => INVESTMENT_TYPES.find((t) => t.key === key) || INVESTMENT_TYPES[6];
 
 const DAY = 86400000;

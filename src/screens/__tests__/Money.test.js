@@ -1,6 +1,7 @@
 jest.mock('../../theme/ThemeContext', () => ({ useTheme: () => ({ colors: require('../../theme/colors').lightColors, isDarkMode: false }) }));
 jest.mock('../../services/useTransactions', () => ({ useTransactions: jest.fn() }));
 jest.mock('../../services/accounts', () => ({ listAccounts: jest.fn(), saveAccount: jest.fn(async (a) => a) }));
+jest.mock('../../services/investments', () => ({ listInvestments: jest.fn(async () => []) }));
 jest.mock('../../services/smsScan', () => ({ getDetectedAccounts: jest.fn() }));
 jest.mock('../../services/firebase', () => ({ auth: { currentUser: { uid: 'u1' } } }));
 import React from 'react';
@@ -12,6 +13,7 @@ import { DialogProvider } from '../../components/Dialog';
 import { useTransactions } from '../../services/useTransactions';
 import { listAccounts, saveAccount } from '../../services/accounts';
 import { getDetectedAccounts } from '../../services/smsScan';
+import { listInvestments } from '../../services/investments';
 
 const now = Date.now();
 const TXS = [
@@ -45,6 +47,7 @@ beforeEach(() => {
   useTransactions.mockReturnValue({ transactions: TXS, refreshing: false, loaded: true, reload: jest.fn() });
   listAccounts.mockResolvedValue(ACCOUNTS);
   getDetectedAccounts.mockResolvedValue([]);
+  listInvestments.mockResolvedValue([]);
 });
 
 const mount = async (navigation = nav()) => {
@@ -81,7 +84,7 @@ test('Overview shows Net worth and each section with a balance', async () => {
   listAccounts.mockResolvedValue(ACCOUNTS);
   const { getByText, getAllByText } = await mount();
   expect(getByText('Net worth')).toBeTruthy();
-  ['Bank accounts', 'Savings', 'Loans & cards', 'Money lent / borrowed'].forEach((s) => expect(getByText(s)).toBeTruthy());
+  ['Bank accounts', 'Savings & investments', 'Loans & cards', 'Money lent / borrowed'].forEach((s) => expect(getByText(s)).toBeTruthy());
   expect(getAllByText('₹9,600').length).toBeGreaterThan(0); // 10,000 − 400 linked by ••1234
   expect(getAllByText('₹73,000').length).toBeGreaterThan(0);
   expect(getAllByText('₹1,500').length).toBeGreaterThan(0);
@@ -133,5 +136,37 @@ describe('account details', () => {
     expect(saveAccount).not.toHaveBeenCalled();
     await act(async () => { fireEvent.press(getByLabelText('Settle')); });
     expect(saveAccount).toHaveBeenCalledWith(expect.objectContaining({ id: 'r', closed: true }));
+  });
+});
+
+
+describe('Savings & investments', () => {
+  const INVS = [
+    { id: 'i1', type: 'stock', name: 'Infosys', qty: 10, avgPrice: 1500, currentPrice: 1650 },
+    { id: 'i2', type: 'stock', name: 'TCS', qty: 2, avgPrice: 3000, currentPrice: 3000 },
+    { id: 'i3', type: 'fd', name: 'SBI FD', principal: 100000, ratePct: 7, startDate: '2020-01-01', tenureMonths: 12 },
+  ];
+
+  test('shows totals and one row per type that has holdings', async () => {
+    listInvestments.mockResolvedValue(INVS);
+    const navigation = nav();
+    const { getByText, findByText } = await mount(navigation);
+    expect(getByText('Savings & investments')).toBeTruthy();
+    expect(await findByText('Invested')).toBeTruthy();
+    expect(getByText('Current value')).toBeTruthy();
+    expect(getByText('₹1,21,000')).toBeTruthy(); // 15,000 + 6,000 + 1,00,000
+    expect(getByText(/Stocks · 2 holdings/)).toBeTruthy();
+    expect(getByText(/Fixed deposits · 1 holding/)).toBeTruthy();
+    await act(async () => { fireEvent.press(getByText(/Stocks · 2 holdings/)); });
+    expect(navigation.navigate).toHaveBeenCalledWith('InvestmentDetails', { type: 'stock' });
+    await act(async () => { fireEvent.press(getByText('Add investment')); });
+    expect(navigation.navigate).toHaveBeenLastCalledWith('InvestmentForm', {});
+  });
+
+  test('empty state invites adding an investment', async () => {
+    listInvestments.mockResolvedValue([]);
+    const { findByText, getByText } = await mount();
+    expect(await findByText('Track your stocks, SIPs and FDs in one place')).toBeTruthy();
+    expect(getByText('Add investment')).toBeTruthy();
   });
 });
