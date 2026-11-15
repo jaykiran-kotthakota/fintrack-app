@@ -6,7 +6,7 @@ import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
-import { auth, logout } from '../services/firebase';
+import { auth, logout, saveUserProfile } from '../services/firebase';
 import { useTransactions } from '../services/useTransactions';
 import { getAllCategories, addCustomCategory, removeCategory } from '../services/categories';
 import { isDigestEnabled, setDigestEnabled, sendTestDigest } from '../services/notifications';
@@ -158,12 +158,17 @@ export default function ProfileScreen({ navigation }) {
       await updateProfile(user, { displayName: editName.trim() });
       setDisplayName(editName.trim());
 
-      // Save age and gender locally
+      // Save age and gender locally and to Firestore
       const existing = await AsyncStorage.getItem('user_profile');
       const profile = existing ? JSON.parse(existing) : {};
       profile.age = editAge.trim();
       profile.gender = editGender;
       await AsyncStorage.setItem('user_profile', JSON.stringify(profile));
+      await saveUserProfile(user?.uid, {
+        displayName: editName.trim(),
+        age: editAge.trim(),
+        gender: editGender,
+      });
 
       setShowEditModal(false);
     } catch (error) {

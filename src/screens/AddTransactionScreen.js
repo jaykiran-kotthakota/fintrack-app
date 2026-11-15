@@ -11,6 +11,7 @@ import { Card, Chip, Segmented } from '../components/ui';
 import { CURRENCIES } from '../utils/format';
 import { addManualTransaction, updateTransaction } from '../services/firebase';
 import { getAllCategories, addCustomCategory, subscribeCategoryChanges } from '../services/categories';
+import { useAccounts } from '../services/useAccounts';
 import { describeError } from '../utils/errors';
 
 const TYPE_OPTIONS = [
@@ -21,6 +22,7 @@ const TYPE_OPTIONS = [
 export default function AddTransactionScreen({ route, navigation }) {
   const { colors, currency: entryCurrency } = useTheme();
   const { notify } = useDialog();
+  const { accounts } = useAccounts(navigation);
   const editTransaction = route.params?.transaction;
   // An edited payment keeps the currency it was recorded in; new ones use the picked currency (I13)
   const currency = editTransaction ? editTransaction.currency || 'INR' : entryCurrency;
@@ -29,6 +31,7 @@ export default function AddTransactionScreen({ route, navigation }) {
   const [amount, setAmount] = useState(editTransaction ? editTransaction.amount.toString() : '');
   const [merchant, setMerchant] = useState(editTransaction?.merchant || '');
   const [category, setCategory] = useState(editTransaction?.category || CATEGORY_LIST[0]);
+  const [selectedAccountId, setSelectedAccountId] = useState(editTransaction?.accountId || null);
   const [date, setDate] = useState(editTransaction ? new Date(editTransaction.date) : new Date());
   const [notes, setNotes] = useState(editTransaction?.notes || '');
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -88,6 +91,7 @@ export default function AddTransactionScreen({ route, navigation }) {
         category,
         currency,
         notes: notes.trim(),
+        accountId: selectedAccountId || null,
         bank: editTransaction?.bank || 'Manual',
         raw: editTransaction?.raw || 'Manually added/edited',
         date: date.getTime(),
@@ -194,6 +198,24 @@ export default function AddTransactionScreen({ route, navigation }) {
             </View>
           </View>
           </Card>
+
+          {accounts.length > 0 && (
+            <>
+              <Text style={[styles.groupLabel, { color: colors.textMuted }]}>Link to Account / Loan / EMI</Text>
+              <Card style={styles.categoryCard}>
+                <View style={styles.chipWrap}>
+                  <View style={styles.chipCell}>
+                    <Chip label="None" active={!selectedAccountId} onPress={() => setSelectedAccountId(null)} />
+                  </View>
+                  {accounts.map((acc) => (
+                    <View key={acc.id} style={styles.chipCell}>
+                      <Chip label={acc.name} active={selectedAccountId === acc.id} onPress={() => setSelectedAccountId(acc.id)} />
+                    </View>
+                  ))}
+                </View>
+              </Card>
+            </>
+          )}
         </ScrollView>
 
         <View style={styles.footer}>

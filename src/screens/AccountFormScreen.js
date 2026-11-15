@@ -5,7 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
 import { Card, Chip } from '../components/ui';
-import { saveAccount } from '../services/accounts';
+import { saveAccount, deleteAccount } from '../services/accounts';
+import { useDialog } from '../components/Dialog';
 import { describeError } from '../utils/errors';
 
 export const KIND_OPTIONS = [
@@ -33,12 +34,32 @@ export default function AccountFormScreen({ route, navigation }) {
     balance: str(initial.openingBalance), target: str(initial.target), principal: str(initial.principal),
     interestRate: str(initial.interestRate), emi: str(initial.emi), dueDay: str(initial.dueDay), dueDate: str(initial.dueDate),
   });
+  const { confirm, notify } = useDialog();
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const set = (k) => (v) => setF((o) => ({ ...o, [k]: v }));
 
   const isPerson = kind === 'lent' || kind === 'borrowed';
   const owed = kind === 'loan' || kind === 'card' || kind === 'borrowed';
+
+  const handleDelete = async () => {
+    const ok = await confirm({
+      title: 'Delete account?',
+      message: `Delete ${initial.name}? Transactions linked to this account won't be deleted, but they'll no longer be linked.`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await deleteAccount(initial.id);
+      navigation.goBack();
+    } catch (err) {
+      setDeleting(false);
+      notify({ title: "Couldn't delete account", message: describeError(err, 'Deleting this account') });
+    }
+  };
 
   const handleSave = async () => {
     const name = (isPerson ? f.person || f.name : f.name).trim();
@@ -135,10 +156,19 @@ export default function AccountFormScreen({ route, navigation }) {
           <Pressable
             style={({ pressed }) => [styles.saveBtn, { backgroundColor: colors.primary }, (pressed || saving) && { opacity: 0.85 }]}
             onPress={handleSave}
-            disabled={saving}
+            disabled={saving || deleting}
           >
             <Text style={[styles.saveText, { color: colors.onPrimary }]}>{saving ? 'Saving…' : 'Save'}</Text>
           </Pressable>
+          {editing && (
+            <Pressable
+              style={({ pressed }) => [styles.deleteBtn, { borderColor: colors.border, backgroundColor: colors.surface }, (pressed || deleting) && { opacity: 0.85 }]}
+              onPress={handleDelete}
+              disabled={saving || deleting}
+            >
+              <Text style={[styles.deleteText, { color: colors.danger }]}>{deleting ? 'Deleting…' : 'Delete account'}</Text>
+            </Pressable>
+          )}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -164,4 +194,6 @@ const styles = StyleSheet.create({
   footer: { paddingHorizontal: 24, paddingBottom: 16, paddingTop: 8, maxWidth: 600, width: '100%', alignSelf: 'center' },
   saveBtn: { borderRadius: 18, paddingVertical: 18, alignItems: 'center' },
   saveText: { fontFamily: fonts.sansBold, fontSize: 16 },
+  deleteBtn: { borderRadius: 18, borderWidth: 1, paddingVertical: 14, alignItems: 'center', marginTop: 10 },
+  deleteText: { fontFamily: fonts.sansSemi, fontSize: 15 },
 });

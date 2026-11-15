@@ -26,18 +26,32 @@ const ACCOUNTS = [
   { id: 'r', kind: 'lent', name: 'Ravi', person: 'Ravi', openingBalance: 1500, openingAt: OPEN },
 ];
 
-const listeners = {};
-const nav = () => ({ navigate: jest.fn(), goBack: jest.fn(), addListener: (ev, cb) => { listeners[ev] = cb; return () => {}; } });
+const focusListeners = [];
+const nav = () => ({
+  navigate: jest.fn(),
+  goBack: jest.fn(),
+  addListener: (ev, cb) => {
+    if (ev === 'focus') focusListeners.push(cb);
+    return () => {
+      const idx = focusListeners.indexOf(cb);
+      if (idx !== -1) focusListeners.splice(idx, 1);
+    };
+  },
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
+  focusListeners.length = 0;
   useTransactions.mockReturnValue({ transactions: TXS, refreshing: false, loaded: true, reload: jest.fn() });
+  listAccounts.mockResolvedValue(ACCOUNTS);
   getDetectedAccounts.mockResolvedValue([]);
 });
 
 const mount = async (navigation = nav()) => {
-  const r = render(<DialogProvider><MoneyScreen navigation={navigation} /></DialogProvider>);
-  await act(async () => { await listeners.focus?.(); });
+  const r = await render(<DialogProvider><MoneyScreen navigation={navigation} /></DialogProvider>);
+  await act(async () => {
+    for (const fn of focusListeners) await fn();
+  });
   return r;
 };
 
@@ -52,10 +66,14 @@ test('the tab bar shows "Money" (wallet) and no "Insights"', () => {
 test('Insights segment renders the charts and a category opens Activity filtered', async () => {
   listAccounts.mockResolvedValue(ACCOUNTS);
   const navigation = nav();
-  const { getByText } = await mount(navigation);
-  fireEvent.press(getByText('Insights'));
-  expect(getByText('Total spent')).toBeTruthy();
-  fireEvent.press(getByText('Food & Dining'));
+  const { getByText, findByText } = await mount(navigation);
+  await act(async () => {
+    fireEvent.press(getByText('Insights'));
+  });
+  expect(await findByText('Total spent')).toBeTruthy();
+  await act(async () => {
+    fireEvent.press(getByText('Food & Dining'));
+  });
   expect(navigation.navigate).toHaveBeenCalledWith('Transactions', { filter: expect.objectContaining({ category: 'Food & Dining' }) });
 });
 
@@ -81,33 +99,37 @@ test('empty state: one primary "Add your first account" plus detected chips that
   listAccounts.mockResolvedValue([]);
   getDetectedAccounts.mockResolvedValue([{ bankName: 'HDFC', last4: '1234' }, { bankName: 'ICICI', last4: '9876' }]);
   const navigation = nav();
-  const { getByText } = await mount(navigation);
+  const { getByText, unmount } = await mount(navigation);
   expect(getByText('Detected from your SMS')).toBeTruthy();
-  fireEvent.press(getByText('Add your first account'));
+  await act(async () => { fireEvent.press(getByText('Add your first account')); });
   expect(navigation.navigate).toHaveBeenLastCalledWith('AccountForm', {});
-  fireEvent.press(getByText('ICICI ••9876'));
+  await act(async () => { fireEvent.press(getByText('ICICI ••9876')); });
   expect(navigation.navigate).toHaveBeenLastCalledWith('AccountForm', { prefill: { kind: 'bank', name: 'ICICI', last4: '9876' } });
+  unmount();
 });
 
 describe('account details', () => {
   const mountDetails = async (accountId, navigation = nav()) => {
-    const r = render(<DialogProvider><AccountDetailsScreen route={{ params: { accountId } }} navigation={navigation} /></DialogProvider>);
-    await act(async () => { await listeners.focus?.(); });
+    const r = await render(<DialogProvider><AccountDetailsScreen route={{ params: { accountId } }} navigation={navigation} /></DialogProvider>);
+    await act(async () => {
+      for (const fn of focusListeners) await fn();
+    });
     return r;
   };
 
   test('lists only transactions linked to the account', async () => {
     listAccounts.mockResolvedValue(ACCOUNTS);
-    const { getByText, queryByText } = await mountDetails('b');
-    expect(getByText('Swiggy')).toBeTruthy();
-    expect(queryByText('DMart')).toBeNull();
+    const r = await mountDetails('b');
+    expect(await r.findByText('Swiggy')).toBeTruthy();
+    expect(r.queryByText('DMart')).toBeNull();
   });
 
   test('"Mark settled" confirms in-app, then closes the IOU', async () => {
     listAccounts.mockResolvedValue(ACCOUNTS);
-    const { getByText, getByLabelText } = await mountDetails('r');
-    fireEvent.press(getByText('Mark settled'));
-    expect(getByText('Mark Ravi as settled?')).toBeTruthy();
+    const { findByText, getByLabelText } = await mountDetails('r');
+    const markSettledBtn = await findByText('Mark settled');
+    await act(async () => { fireEvent.press(markSettledBtn); });
+    expect(await findByText('Mark Ravi as settled?')).toBeTruthy();
     expect(saveAccount).not.toHaveBeenCalled();
     await act(async () => { fireEvent.press(getByLabelText('Settle')); });
     expect(saveAccount).toHaveBeenCalledWith(expect.objectContaining({ id: 'r', closed: true }));

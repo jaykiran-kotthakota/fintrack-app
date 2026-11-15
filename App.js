@@ -23,7 +23,7 @@ import OnboardingScreen from './src/screens/OnboardingScreen';
 import ImportScreen from './src/screens/ImportScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
 import AccountFormScreen from './src/screens/AccountFormScreen';
-import { subscribeAuth } from './src/services/firebase';
+import { subscribeAuth, loadUserProfile } from './src/services/firebase';
 import { routeFor } from './src/services/authRoute';
 import { initialAppRoute } from './src/services/smsScan';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
@@ -188,11 +188,29 @@ function RootApp() {
   useEffect(() => {
     const unsubscribe = subscribeAuth(async (u) => {
       if (u && !u.isAnonymous) {
-        const done = await AsyncStorage.getItem('onboarding_done');
+        let done = await AsyncStorage.getItem('onboarding_done');
+        // Returning user: check local storage first, then Firestore profile
+        if (done !== 'true') {
+          const profile = await loadUserProfile(u.uid);
+          if (profile?.onboardingDone || profile?.displayName || u.displayName || u.email) {
+            done = 'true';
+            await AsyncStorage.setItem('onboarding_done', 'true');
+            if (profile) {
+              await AsyncStorage.setItem('user_profile', JSON.stringify({
+                age: profile.age || '',
+                gender: profile.gender || '',
+                preferredTheme: profile.preferredTheme || '',
+              }));
+            }
+          }
+        }
         setOnboardingDone(done === 'true');
       }
-      // The "Scan my SMS" screen is a first-run screen; after that the app opens on Main (Task 7)
-      if (u) setStartRoute(await initialAppRoute(u.uid).catch(() => 'Permission'));
+      // Returning Google user starts directly on Main
+      if (u) {
+        const start = (!u.isAnonymous && u.displayName) ? 'Main' : await initialAppRoute(u.uid).catch(() => 'Permission');
+        setStartRoute(start);
+      }
       setUser(u);
       setLoading(false);
     });
@@ -201,7 +219,7 @@ function RootApp() {
   }, []);
 
   if (loading || !fontsLoaded) {
-    return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+    return <View style={[styles.loadingContainer, { backgroundColor: colors.bg }]} />;
   }
 
   // Guests are signed in too (C2); only Google accounts go through onboarding
@@ -327,6 +345,9 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  loadingContainer: {
+    flex: 1,
   },
   sidebar: {
     position: 'absolute',

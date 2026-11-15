@@ -7,6 +7,7 @@ import { fonts } from '../theme/fonts';
 import { useTransactions } from '../services/useTransactions';
 import { useAccounts, updatedLabel } from '../services/useAccounts';
 import { Card, Chip, ProgressBar, ScreenTitle, Segmented } from '../components/ui';
+import { MoneySkeleton } from '../components/Skeleton';
 import { InsightsContent } from './InsightsScreen';
 import { formatINR } from '../utils/format';
 import { accountBalance, netWorth, loanSummary, savingsProgress } from '../utils/money';
@@ -28,7 +29,7 @@ const shortDate = (ms) => new Date(ms).toLocaleDateString('en-IN', { day: 'numer
 export default function MoneyScreen({ navigation, route }) {
   const { colors } = useTheme();
   const { transactions, refreshing, loaded, reload } = useTransactions(navigation);
-  const { accounts, detected, loaded: accountsLoaded, reload: reloadAccounts } = useAccounts(navigation);
+  const { accounts, detected, loaded: accountsLoaded, reload: reloadAccounts } = useAccounts(navigation, transactions);
   const [segment, setSegment] = useState(route?.params?.segment || 'overview');
 
   useEffect(() => {
@@ -43,8 +44,8 @@ export default function MoneyScreen({ navigation, route }) {
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
       >
-        <ScreenTitle style={{ marginBottom: 16 }}>Money</ScreenTitle>
-        <View style={{ marginBottom: 20 }}>
+        <ScreenTitle style={styles.screenTitle}>Money</ScreenTitle>
+        <View style={styles.segmentWrap}>
           <Segmented options={SEGMENTS} value={segment} onChange={setSegment} />
         </View>
         {segment === 'insights' ? (
@@ -67,7 +68,7 @@ function Overview({ navigation, accounts, detected, transactions, loaded }) {
   );
   const addAccount = (params = {}) => navigation.navigate('AccountForm', params);
 
-  if (!loaded) return null;
+  if (!loaded) return <MoneySkeleton />;
 
   if (open.length === 0) {
     return (
@@ -85,13 +86,13 @@ function Overview({ navigation, accounts, detected, transactions, loaded }) {
           <Text style={[styles.primaryText, { color: colors.onPrimary }]}>Add your first account</Text>
         </Pressable>
         {detected.length > 0 && (
-          <View style={{ marginTop: 20, alignSelf: 'stretch' }}>
+          <View style={styles.detectedSection}>
             <Text style={[styles.detectedLabel, { color: colors.textMuted }]}>Detected from your SMS</Text>
             <View style={styles.chipWrap}>
               {detected.map((d) => (
-                <View key={`${d.bankName}:${d.last4}`} style={styles.chipCell}>
+                <View key={`${d.bankName}:${d.last4 || ''}`} style={styles.chipCell}>
                   <Chip
-                    label={`${d.bankName} ••${d.last4}`}
+                    label={`${d.bankName}${d.last4 ? ` ••${d.last4}` : ''}`}
                     onPress={() => addAccount({ prefill: { kind: 'bank', name: d.bankName, last4: d.last4 } })}
                   />
                 </View>
@@ -131,6 +132,24 @@ function Overview({ navigation, accounts, detected, transactions, loaded }) {
         );
       })}
 
+      {detected.length > 0 && (
+        <View style={styles.detectedSection}>
+          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>Detected from SMS & transactions</Text>
+          <Card style={styles.sectionCard}>
+            <View style={styles.chipWrap}>
+              {detected.map((d) => (
+                <View key={`${d.bankName}:${d.last4 || ''}`} style={styles.chipCell}>
+                  <Chip
+                    label={`+ Link ${d.bankName}${d.last4 ? ` ••${d.last4}` : ''}`}
+                    onPress={() => addAccount({ prefill: { kind: 'bank', name: d.bankName, last4: d.last4 } })}
+                  />
+                </View>
+              ))}
+            </View>
+          </Card>
+        </View>
+      )}
+
       <Pressable accessibilityRole="button" onPress={() => addAccount()} style={styles.addLink} hitSlop={6}>
         <Ionicons name="add" size={18} color={colors.primary} />
         <Text style={[styles.addLinkText, { color: colors.primary }]}>Add an account</Text>
@@ -142,7 +161,7 @@ function Overview({ navigation, accounts, detected, transactions, loaded }) {
 function WorthStat({ label, value }) {
   const { colors } = useTheme();
   return (
-    <View style={{ flex: 1 }}>
+    <View style={styles.flex}>
       <Text style={[styles.statLabel, { color: colors.textFaint }]}>{label}</Text>
       <Text style={[styles.statValue, { color: colors.onInk }]}>{formatINR(value)}</Text>
     </View>
@@ -175,7 +194,7 @@ export function AccountRow({ account: a, transactions, onPress, last }) {
       style={({ pressed }) => [styles.row, !last && { borderBottomWidth: 1, borderBottomColor: colors.border }, pressed && { opacity: 0.6 }]}
     >
       <View style={styles.rowTop}>
-        <View style={{ flex: 1 }}>
+        <View style={styles.flex}>
           <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>{a.name}</Text>
           <Text style={[styles.rowMeta, { color: colors.textMuted }]} numberOfLines={1}>
             {a.last4 ? `••${a.last4} · ` : ''}{sub}
@@ -183,7 +202,7 @@ export function AccountRow({ account: a, transactions, onPress, last }) {
         </View>
         <Text style={[styles.rowAmount, { color: colors.text }]}>{balance < 0 ? '−' : ''}{formatINR(balance)}</Text>
       </View>
-      {extra ? <View style={{ marginTop: 10 }}>{extra}</View> : null}
+      {extra ? <View style={styles.extraWrap}>{extra}</View> : null}
     </Pressable>
   );
 }
@@ -191,6 +210,11 @@ export function AccountRow({ account: a, transactions, onPress, last }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 32, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  flex: { flex: 1 },
+  screenTitle: { marginBottom: 16 },
+  segmentWrap: { marginBottom: 20 },
+  detectedSection: { marginTop: 20, alignSelf: 'stretch' },
+  extraWrap: { marginTop: 10 },
   empty: { alignItems: 'center', paddingVertical: 28 },
   emptyTitle: { fontFamily: fonts.serif, fontSize: 24, textAlign: 'center', marginTop: 12 },
   emptyBody: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 8 },

@@ -16,7 +16,7 @@ export function spendingTotals(txs = [], accounts = []) {
   const byCategory = {};
   const loanIds = new Set(accounts.filter((a) => a.kind === 'loan' && !a.interestCountsAsSpending).map((a) => a.id));
   txs.forEach((t) => {
-    if (isSelfTransfer(t)) return;
+    if (isSelfTransfer(t) || t.isSplitParent) return;
     if (t.accountId && loanIds.has(t.accountId)) return;
     if (t.type === 'credit') income += t.amount;
     else {
@@ -40,7 +40,9 @@ const ms = (v) => (v == null ? null : typeof v === 'number' ? v : new Date(v).ge
  * so the sign flips (a debit from the bank deposits into savings, repays a loan, lends more).
  */
 function effect(acc, tx) {
-  const own = (tx.last4 && acc.last4 && tx.last4 === acc.last4) || (tx.accountId === acc.id && (acc.kind === 'bank' || acc.kind === 'card'));
+  if (tx.isSplitParent) return 0;
+  const matchByName = !tx.accountId && !acc.last4 && !tx.last4 && acc.kind === 'bank' && tx.bank && acc.name && tx.bank.toLowerCase() === acc.name.toLowerCase();
+  const own = (tx.last4 && acc.last4 && tx.last4 === acc.last4) || (tx.accountId === acc.id && (acc.kind === 'bank' || acc.kind === 'card')) || matchByName;
   const counterpart = !own && tx.accountId === acc.id;
   if (!own && !counterpart) return 0;
   const credit = tx.type === 'credit';

@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
 import { Segmented } from '../components/ui';
-import { auth } from '../services/firebase';
+import { auth, saveUserProfile } from '../services/firebase';
 import { updateProfile } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initials } from '../utils/format';
@@ -31,7 +31,7 @@ export default function OnboardingScreen({ navigation }) {
       // Save display name to Firebase
       await updateProfile(user, { displayName: name.trim() });
 
-      // Save extra profile data locally
+      // Save extra profile data locally and in Firestore
       const profileData = {
         age: age.trim(),
         gender,
@@ -39,6 +39,10 @@ export default function OnboardingScreen({ navigation }) {
       };
       await AsyncStorage.setItem('user_profile', JSON.stringify(profileData));
       await AsyncStorage.setItem('onboarding_done', 'true');
+      await saveUserProfile(user?.uid, {
+        displayName: name.trim(),
+        ...profileData,
+      });
 
       // Apply the selected theme if different from current
       const wantsDark = preferredTheme === 'Dark';

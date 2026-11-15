@@ -6,7 +6,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
 import { useTransactions } from '../services/useTransactions';
 import { useAccounts, updatedLabel } from '../services/useAccounts';
-import { saveAccount } from '../services/accounts';
+import { saveAccount, deleteAccount } from '../services/accounts';
 import { useDialog } from '../components/Dialog';
 import { Card, TxRow } from '../components/ui';
 import { formatINR, dayLabel } from '../utils/format';
@@ -33,7 +33,7 @@ export default function AccountDetailsScreen({ route, navigation }) {
 
   if (!account) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+      <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
         <View style={[styles.scroll, styles.header]}>
           <Text style={[styles.title, { color: colors.text }]}>{loaded ? 'Account not found' : ''}</Text>
           {close}
@@ -62,8 +62,24 @@ export default function AccountDetailsScreen({ route, navigation }) {
     }
   };
 
+  const handleDelete = async () => {
+    const ok = await confirm({
+      title: 'Delete account?',
+      message: `Delete ${account.name}? Transactions linked to this account won't be deleted, but they'll no longer be linked.`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await deleteAccount(account.id);
+      navigation.goBack();
+    } catch (err) {
+      await notify({ title: "Couldn't delete", message: describeError(err, 'Deleting this account') });
+    }
+  };
+
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.header}>
           <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>{account.name}</Text>
@@ -97,6 +113,10 @@ export default function AccountDetailsScreen({ route, navigation }) {
               <Text style={[styles.secondaryText, { color: colors.text }]}>Mark settled</Text>
             </Pressable>
           )}
+          <Pressable accessibilityRole="button" onPress={handleDelete}
+            style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+            <Text style={[styles.secondaryText, { color: colors.danger }]}>Delete</Text>
+          </Pressable>
         </View>
 
         <Text style={[styles.section, { color: colors.textMuted }]}>Transactions</Text>

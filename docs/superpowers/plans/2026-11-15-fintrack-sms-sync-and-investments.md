@@ -27,70 +27,80 @@ UI rules: `/Users/jay/Downloads/Development/docs/suite-spec-2026-11.md` §2–5 
 - **Copy:** every error goes through `describeError`; every confirmation uses `useDialog`.
 
 ## Review Focus
-1. **Phone offline or on a weak connection during a scan:** the report says "Saved on this phone — will sync when online", and the next online scan or flush really does write them (Task 2).
-2. **More than 2000 SMS in 90 days:** the newest SMS must never be the ones left out (Task 2).
+1. **A slow but working connection:** a save taking longer than 4 s must not be reported as "offline". The spinner shows until it lands or truly fails (Task 2).
+2. **A side collection that can't be read** (for example `deleted`): saving new transactions still works (Task 2).
 3. **A SIP started on the 31st:** months without a 31st count that month's instalment on the last day of the month (Task 3).
 4. **An FD whose maturity date has passed:** the current value stops at the maturity amount and shows "Matured" (Task 3).
 5. **A stock with no current price entered:** current value = invested, and the gain shows "—", not ₹0 or NaN (Task 3).
 
 ---
 
-### Task 1: Scan report: make every SMS scan visible
+### Evidence from the phone (2026-11-15, OnePlus 9R, FinTrack 1.3.0 EAS build)
+- **Inbox:** 950 SMS in the last 90 days (`content query`, dates only), 78 of them since 6 Nov. So the SMS exist, and the 2,000 `maxCount` and the sort order are **ruled out** (the library returns newest first).
+- **Scanning works:** tapping refresh toasts **"Found 287 transactions. They'll sync when you're online."** while the phone is on Wi-Fi. So reading and parsing work, and `syncTransactions` returned `null` (queued).
+- **The queue never drains:** the Home chip shows **"308 pending"**, unchanged before and after the scan and still the same 60 s later.
+- **The save didn't fail fast:** release builds do log JS (`'[bugsnag]', 'Loaded!'` appears under ReactNativeJS), yet no `Write failed, queuing offline` line appeared. So `commitWrites` did **not** throw within 4 s: the 4 s timeout won the race, and the background commit's outcome is thrown away (`commit.then(..., () => {})`).
+- **Firestore config unchanged:** native still uses `experimentalForceLongPolling: true`, the same as the last working build (`08b39e27`).
+- **Timing:** the last SMS sync on 6 Nov matches the bug-fix build (7 Nov), which added `getDocs(users/{uid}/deleted)` plus a whole-collection `getDocs(transactions)` before every write.
 
-**Files:**
-- Modify `src/services/smsScan.js`, `src/services/firebase.js` (`syncTransactions` returns a detailed result), `src/screens/ProfileScreen.js` (an "SMS sync" row in the Money group) and `src/components/SmsRefresh.js`.
-- Test: `src/services/__tests__/scanReport.test.js`
+**Leading hypotheses, in order:**
+- **(A) Rules deny the new collection:** fintrack-efb60's deployed rules don't allow `users/{uid}/deleted`. FinTrack's rules were never deployed from the repo. `getDocs` then fails slowly (after retries) and the background error is swallowed.
+- **(B) The save is slower than 4 s and later fails** (timeout or quota). This also explains why pending never drains.
+- **(C) The flush hits the same failure**, so all 308 stay stuck.
+
+### Task 1: Stop swallowing sync errors and make every scan visible
+
+**Files:** `src/services/firebase.js` (`writeOrQueue`, `commitWrites`, flush), `src/services/smsScan.js`, `src/screens/DashboardScreen.js` (the pending chip), `src/screens/ProfileScreen.js` ("SMS sync" row), `src/components/SmsRefresh.js`. Test: `src/services/__tests__/syncVisibility.test.js`
 
 **Interfaces:**
-- **`syncTransactions(txs)` now returns** `{ created: number, skippedExisting: number, queued: number, error: string|null }`, replacing `number|null`. Update the existing callers, `ImportScreen` and `PermissionScreen`.
-- **`runSmsScan(uid)` returns a `ScanReport`:**
+- **`syncTransactions(txs)`** returns `{ created, skippedExisting, queued, error: string|null }`. Update its callers, `ImportScreen` and `PermissionScreen`.
+- **Background errors are recorded:** when the 4 s race times out, the background commit's rejection is no longer discarded. It runs `console.warn('[sync] background commit failed', code, message)` and stores `{ at, code, message }` in AsyncStorage at `last_sync_error:${uid}`. A later successful commit or flush clears it.
+- **The flush records too:** `flushQueue` logs and stores its failures the same way.
+- **`runSmsScan(uid)`** returns a `ScanReport` and stores it at `last_sms_scan_report:${uid}`:
   ```
-  { at: number, read: number, newestSmsAt: number|null, parsed: number, created: number,
-    skippedExisting: number, queued: number, error: string|null }
+  { at, read, newestSmsAt, parsed, created, skippedExisting, queued, error }
   ```
-  and stores it in AsyncStorage at `last_sms_scan_report:${uid}`. A failed scan also stores its report (with `error`), then rethrows.
-- **`getLastScanReport(uid) → Promise<ScanReport|null>`.**
-- **`scanResultMessage(report)`:**
-  - "Added 3 new transactions"
-  - "No new transactions (checked 412 messages)"
-  - "Saved 5 on this phone — they'll sync when you're online"
-  - `describeError` text when `error` is set
-- **Profile row** "SMS sync", with this subtitle:
-  - `Last checked 15 Nov, 10:42 · 412 messages · newest from 15 Nov` when there's no error
-  - otherwise the error in `colors.danger`
-  - tapping the row runs the refresh.
+- **`getSyncStatus(uid) → { pending: number, lastError: {at, code, message}|null, lastScan: ScanReport|null }`.**
+- **Home pending chip:** "308 waiting to sync" when there's no error. When there is one, it reads "308 not synced — tap for details" in `colors.danger`, and tapping it opens a `useDialog.notify` with `describeError` text plus a **Retry now** button that calls `flushQueue`.
+- **Profile row "SMS sync":** "Last checked 15 Nov, 10:42 · 950 messages · newest from 15 Nov · 12 added".
 
 - [ ] **Step 1: Failing tests**
-  - Mocked reader (3 SMS) and parser, with `syncTransactions` resolving `{created:1, skippedExisting:2, queued:0, error:null}` → the report has `read:3, parsed:3, created:1, skippedExisting:2` and `newestSmsAt` set to the newest SMS date. The report is persisted.
-  - A reader rejecting `'Permission denied'` → a stored report with `error` containing "SMS", then the error is rethrown.
-  - Each of the four `scanResultMessage` strings above.
-- [ ] **Step 2:** Run `npx jest src/services/__tests__/scanReport` and expect FAIL.
+  - The 4 s timeout wins and then the commit rejects with `{code:'permission-denied'}` → `last_sync_error` is stored with that code, and a `console.warn` is emitted.
+  - A later successful commit clears the error.
+  - A flush failure is stored.
+  - `getSyncStatus` reports pending and the error.
+  - The `ScanReport` fields come from mocked reader, parser and sync.
+- [ ] **Step 2:** Run `npx jest src/services/__tests__/syncVisibility` and expect FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `npx jest` and expect all PASS.
-- [ ] **Step 5:** Commit `feat(sms): scan report — what each scan read, added, skipped or queued`.
+- [ ] **Step 5:** Commit `fix(sync): never swallow background sync errors; scan report and sync status`.
+- [ ] **Step 6: Collect evidence.** Run `npx eas-cli@latest update --channel preview --platform android --message "sync diagnostics"`. On the phone: open, Restart, tap refresh, wait 60 s, then tap the pending chip. Record the exact error code and `adb -s 3023ae6f logcat -d | grep "\[sync\]"`.
 
-### Task 2: Find and fix why SMS stopped syncing after 6 Nov
+### Task 2: Fix the root cause and drain the 308 stuck writes
 
-**Files:** decided by the diagnosis. Likely `src/services/smsReader.js`, `src/services/firebase.js` (`commitWrites`, `writeOrQueue`, the flush) or `src/utils/smsParser.js`. Test: `src/services/__tests__/smsSyncRegression.test.js`
+**Files:** decided by Task 1's evidence. Candidates: `firestore.rules` plus a deploy, `src/services/firebase.js`. Test: `src/services/__tests__/smsSyncRegression.test.js`
 
-Use **superpowers:systematic-debugging**. Get evidence from the phone before changing code: ship Task 1 by over-the-air update, the user taps refresh, then read the Profile "SMS sync" row and `adb -s 3023ae6f logcat -s ReactNativeJS`.
+Use **superpowers:systematic-debugging**. Act on the recorded code:
+- **`permission-denied` (hypothesis A):**
+  - Make `firestore.rules` allow the owner on `users/{uid}/deleted/{id}` and `users/{uid}/accounts/{id}` (and later `investments`), and test it on the emulator, which must fail with the old rules.
+  - **After the user confirms**, run `npx firebase-tools deploy --only firestore:rules --project fintrack-efb60`.
+  - Also make `commitWrites` treat a `deleted` read failure as "no deletions known" for that read only, so an unreadable side collection never blocks saving.
+- **`deadline-exceeded`, `unavailable` or no error with a hang (hypothesis B):**
+  - Replace the whole-collection reads with window-scoped server reads. `getDocsFromServer(query(txCol, where('date','>=', minDate)))` reads only the scan window (the last successful scan − 2 days, at most 90 days).
+  - Same for `deleted`, using `where('deletedAt','>=', minDate)`.
+  - Commit in chunks of 450, each with its own 20 s timeout.
+  - A timeout means "still saving" (the spinner stays) and only a real failure goes to the queue. Use `NetInfo.fetch().isConnected === false` to tell real offline apart.
+- **Any other cause:** cite the evidence, write a reproducing test and fix it.
 
-Hypotheses ranked from the code as it stands. Prove or rule out each one with the report numbers:
-
-| # | Hypothesis | Evidence that confirms it | Fix direction |
-|---|---|---|---|
-| H1 | `commitWrites` throws `offline: existing transactions unknown`. The `getDocs` result came from cache, so every scan goes to the queue, and the flush runs the same CREATE check, so it never lands | `queued > 0` and `created = 0` while online; pending count growing | When `fromCache`, retry `getDocsFromServer` once. Only queue when that fails too, and make the flush use the same server read. |
-| H2 | The commit outlives the 4 s race, then fails afterwards (for example over the 500-write batch limit). The queue copy was already removed by `unqueueWrites`, so the writes are lost | `queued = 0`, `created = 0` and `skippedExisting < parsed` with no error | Only remove the queued copy after the commit *succeeds*, and log commit errors. |
-| H3 | `readRecentSms` with `maxCount: 2000` returns the oldest 2000, so the newest SMS are cut off | `read = 2000` and `newestSmsAt` around 6 Nov | Pass `sortOrder: 'date DESC'` (or `indexFrom` paging), and read only since the last scan minus 2 days. |
-| H4 | A parser change dropped the bank's newer SMS format | `read` includes post-6-Nov SMS, but `parsed` misses them | Add the real (anonymised) SMS as a fixture, then fix the regex. |
-| H5 | `sourceKey` collisions mark new SMS as existing | `skippedExisting` counts SMS whose ids aren't in Firestore | Make the key unique per SMS (include the time to the minute plus the bank reference when present). |
-
-- [ ] **Step 1:** Collect the report and logs from the phone. Write down which hypothesis the numbers confirm, citing the exact numbers.
-- [ ] **Step 2:** Write a failing regression test that reproduces the confirmed cause with the same shape of input. For H3, for example: a reader mock with 2,500 SMS, where the newest gets dropped.
-- [ ] **Step 3:** Run it and expect FAIL.
-- [ ] **Step 4:** Fix the root cause, not the symptom. If the queue contains writes stuck since 6 Nov, the fix must also flush them, which needs a test that runs the flush after the fix.
-- [ ] **Step 5:** Run `npx jest` and expect all PASS. On the phone: refresh, and the report shows `created > 0`, with transactions after 6 Nov visible in Activity.
-- [ ] **Step 6:** Commit `fix(sms): <root cause in one line>`.
+- [ ] **Step 1:** Write the failing regression test with the recorded error. Example: a mocked `getDocs` for `deleted` rejects `permission-denied` → `syncTransactions` still creates the new transactions, with `queued: 0`.
+- [ ] **Step 2:** Run it and expect FAIL.
+- [ ] **Step 3:** Fix the root cause. Then make `flushQueue` drain the existing queue in chunks, and add a test with a queue of 308 CREATEs, of which 290 already exist on the server → 18 created and the queue empties.
+- [ ] **Step 4:** Run `npx jest` (and `npm run test:rules` if the rules changed) and expect PASS.
+- [ ] **Step 5:** Ship it with an over-the-air update. Expected on the phone:
+  - The pending chip disappears.
+  - Activity shows SMS transactions after 6 Nov.
+  - The Profile "SMS sync" row shows "… added N".
+- [ ] **Step 6:** Commit `fix(sms): <root cause in one line>; drain stuck queue`.
 
 ### Task 3: Investment valuation maths
 

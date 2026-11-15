@@ -3,8 +3,8 @@ import { listAccounts } from './accounts';
 import { getDetectedAccounts } from './smsScan';
 import { auth } from './firebase';
 
-// Accounts (and SMS-detected suggestions) reloaded whenever the screen gains focus.
-export function useAccounts(navigation) {
+// Accounts (and SMS/transaction-detected suggestions) reloaded whenever the screen gains focus.
+export function useAccounts(navigation, transactions = []) {
   const [accounts, setAccounts] = useState([]);
   const [detected, setDetected] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -16,8 +16,38 @@ export function useAccounts(navigation) {
         getDetectedAccounts(auth.currentUser?.uid).catch(() => []),
       ]);
       setAccounts(list);
-      const known = new Set(list.map((a) => a.last4).filter(Boolean));
-      setDetected(seen.filter((d) => !known.has(d.last4)));
+      const knownLast4 = new Set(list.map((a) => a.last4).filter(Boolean));
+      const knownNames = new Set(list.map((a) => a.name?.toLowerCase().trim()).filter(Boolean));
+
+      // Also gather banks seen in transactions
+      const fromTxs = [];
+      if (Array.isArray(transactions) && transactions.length > 0) {
+        transactions.forEach((t) => {
+          if (!t.bank || t.bank === 'Manual') return;
+          const bankName = t.bank;
+          const last4 = t.last4 || '';
+          if (last4 && knownLast4.has(last4)) return;
+          if (!last4 && knownNames.has(bankName.toLowerCase().trim())) return;
+          if (!fromTxs.some((d) => d.bankName === bankName && d.last4 === last4)) {
+            fromTxs.push({ bankName, last4 });
+          }
+        });
+      }
+
+      const merged = [...seen, ...fromTxs];
+      const unique = [];
+      const seenSet = new Set();
+      for (const d of merged) {
+        if (!d.bankName) continue;
+        if (d.last4 && knownLast4.has(d.last4)) continue;
+        if (!d.last4 && knownNames.has(d.bankName?.toLowerCase().trim())) continue;
+        const key = `${d.bankName}:${d.last4 || ''}`;
+        if (!seenSet.has(key)) {
+          seenSet.add(key);
+          unique.push(d);
+        }
+      }
+      setDetected(unique);
     } catch (err) {
       console.log('Accounts load failed', err?.message);
     } finally {
@@ -25,7 +55,11 @@ export function useAccounts(navigation) {
     }
   };
 
-  useEffect(() => navigation.addListener('focus', load), [navigation]);
+  useEffect(() => {
+    load();
+    const unsub = navigation?.addListener?.('focus', load);
+    return unsub;
+  }, [navigation, transactions?.length]);
 
   return { accounts, detected, loaded, reload: load };
 }

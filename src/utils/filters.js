@@ -1,7 +1,42 @@
 import { spendingTotals } from './money';
-import { monthKey } from './format';
+import { monthKey, formatINR } from './format';
 
 export { monthKey };
+
+/** Matches transactions against text, merchant, category, notes, bank, last4 and amount. */
+export function matchesSearch(t, query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return true;
+
+  // Text matches
+  if ((t.merchant || '').toLowerCase().includes(q)) return true;
+  if ((t.category || '').toLowerCase().includes(q)) return true;
+  if ((t.bank || '').toLowerCase().includes(q)) return true;
+  if ((t.notes || '').toLowerCase().includes(q)) return true;
+  if ((t.last4 || '').includes(q)) return true;
+  if ((t.account || '').toLowerCase().includes(q)) return true;
+
+  // Amount matches
+  if (t.amount != null) {
+    const amtStr = String(t.amount);
+    const amtFixed = t.amount.toFixed(2);
+    const amtFormatted = formatINR(t.amount).toLowerCase();
+
+    if (amtStr.includes(q) || amtFixed.includes(q) || amtFormatted.includes(q)) {
+      return true;
+    }
+
+    // Support searches like "₹500", "Rs 500", "Rs. 500", "1,500"
+    const numQ = q.replace(/^[₹\s]+|^(?:rs\.?|inr)\s*/i, '').replace(/,/g, '').trim();
+    if (numQ && /^\d+(\.\d*)?$/.test(numQ)) {
+      if (amtStr.includes(numQ) || amtFixed.includes(numQ)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 /** filterTransactions(txs, { category, month: 'YYYY-MM' (local time), type: 'debit'|'credit'|'all' }) */
 export function filterTransactions(txs, { category, month, type } = {}) {

@@ -1,4 +1,4 @@
-import { filterTransactions, monthKey, filterChips, emptyFilterMessage, filteredTotal } from '../filters';
+import { filterTransactions, monthKey, filterChips, emptyFilterMessage, filteredTotal, matchesSearch } from '../filters';
 
 const IST = (iso) => new Date(iso + '+05:30').getTime();
 const t = (id, iso, extra) => ({ id, date: IST(iso), amount: 100, type: 'debit', category: 'Food & Dining', ...extra });
@@ -40,4 +40,27 @@ test('specific empty state', () => {
 });
 test('filtered total: spent minus received', () => {
   expect(filteredTotal(filterTransactions(txs, { month: '2026-10' }))).toEqual({ spent: 150, received: 999, count: 3 });
+});
+
+test('matchesSearch matches merchant, category, notes, and bank', () => {
+  const item = { id: '1', merchant: 'Starbucks', category: 'Coffee', bank: 'HDFC', notes: 'meeting with client', amount: 350 };
+  expect(matchesSearch(item, 'star')).toBe(true);
+  expect(matchesSearch(item, 'coffee')).toBe(true);
+  expect(matchesSearch(item, 'hdfc')).toBe(true);
+  expect(matchesSearch(item, 'client')).toBe(true);
+  expect(matchesSearch(item, 'netflix')).toBe(false);
+});
+
+test('matchesSearch searches amount with raw numbers, decimals, symbols, and formatting', () => {
+  const item = { id: '2', merchant: 'Amazon', category: 'Shopping', amount: 1499.5 };
+  expect(matchesSearch(item, '1499')).toBe(true);
+  expect(matchesSearch(item, '1499.5')).toBe(true);
+  expect(matchesSearch(item, '1499.50')).toBe(true);
+  expect(matchesSearch(item, '499')).toBe(true);
+  expect(matchesSearch(item, '₹1499')).toBe(true);
+  expect(matchesSearch(item, '₹ 1499.50')).toBe(true);
+  expect(matchesSearch(item, 'rs 1499')).toBe(true);
+  expect(matchesSearch(item, 'Rs. 1499')).toBe(true);
+  expect(matchesSearch(item, '1,499')).toBe(true);
+  expect(matchesSearch(item, '2500')).toBe(false);
 });

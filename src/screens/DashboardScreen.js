@@ -10,6 +10,7 @@ import { useTransactions } from '../services/useTransactions';
 import { SmsRefreshButton } from '../components/SmsRefresh';
 import { spendingTotals } from '../utils/money';
 import { Card, Chip, TxRow } from '../components/ui';
+import { DashboardSkeleton } from '../components/Skeleton';
 import {
   monthKey, monthName, formatINR, splitINR, dayLabel, initials, categoryBreakdown, categoryPhrase,
 } from '../utils/format';
@@ -77,82 +78,90 @@ export default function DashboardScreen({ navigation }) {
           </View>
         </View>
 
-        {availableMonths.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.monthRow} contentContainerStyle={styles.gutter}>
-            {availableMonths.map((key) => (
-              <Chip key={key} label={monthName(key)} active={key === selectedMonth} onPress={() => setSelectedMonth(key)} />
-            ))}
-          </ScrollView>
-        )}
+        {!loaded ? (
+          <View style={styles.gutter}>
+            <DashboardSkeleton />
+          </View>
+        ) : (
+          <>
+            {availableMonths.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.monthRow} contentContainerStyle={styles.gutter}>
+                {availableMonths.map((key) => (
+                  <Chip key={key} label={monthName(key)} active={key === selectedMonth} onPress={() => setSelectedMonth(key)} />
+                ))}
+              </ScrollView>
+            )}
 
-        <View style={styles.gutter}>
-          <Text style={[styles.heroLabel, { color: colors.textMuted }]}>
-            {isCurrentMonth || !selectedMonth ? 'Spent this month' : `Spent in ${monthName(selectedMonth)}`}
-          </Text>
-          <Text style={[styles.heroAmount, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
-            {whole}<Text style={[styles.heroFrac, { color: colors.textMuted }]}>{frac}</Text>
-          </Text>
+            <View style={styles.gutter}>
+              <Text style={[styles.heroLabel, { color: colors.textMuted }]}>
+                {isCurrentMonth || !selectedMonth ? 'Spent this month' : `Spent in ${monthName(selectedMonth)}`}
+              </Text>
+              <Text style={[styles.heroAmount, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                {whole}<Text style={[styles.heroFrac, { color: colors.textMuted }]}>{frac}</Text>
+              </Text>
 
-          {top && (
-            <Text style={[styles.summary, { color: colors.text }]}>
-              {received > 0 ? (
-                <>
-                  You received <Text style={[styles.received, { color: colors.primary, textDecorationColor: colors.primary }]}>{formatINR(received)}</Text>
-                  {spent > received ? ' and spent most of it' : ' and spent the most'} on {categoryPhrase(top.name)}.
-                </>
-              ) : (
-                <>Most of it went on {categoryPhrase(top.name)}.</>
+              {top && (
+                <Text style={[styles.summary, { color: colors.text }]}>
+                  {received > 0 ? (
+                    <>
+                      You received <Text style={[styles.received, { color: colors.primary, textDecorationColor: colors.primary }]}>{formatINR(received)}</Text>
+                      {spent > received ? ' and spent most of it' : ' and spent the most'} on {categoryPhrase(top.name)}.
+                    </>
+                  ) : (
+                    <>Most of it went on {categoryPhrase(top.name)}.</>
+                  )}
+                </Text>
               )}
-            </Text>
-          )}
 
-          {segments.length > 0 && (
-            <Card style={styles.whereCard}>
-              <View style={styles.rowBetween}>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>Where it went</Text>
-                <Pressable onPress={() => navigation.navigate('Money', { segment: 'insights' })}>
-                  <Text style={[styles.link, { color: colors.primary }]}>Insights</Text>
+              {segments.length > 0 && (
+                <Card style={styles.whereCard}>
+                  <View style={styles.rowBetween}>
+                    <Text style={[styles.cardTitle, { color: colors.text }]}>Where it went</Text>
+                    <Pressable onPress={() => navigation.navigate('Money', { segment: 'insights' })}>
+                      <Text style={[styles.link, { color: colors.primary }]}>Insights</Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.stackBar}>
+                    {segments.map((s) => (
+                      <View key={s.name} style={{ flex: s.pct, backgroundColor: s.color, borderRadius: 6 }} />
+                    ))}
+                  </View>
+                  <View style={styles.legend}>
+                    {segments.map((s) => (
+                      <View key={s.name} style={styles.legendItem}>
+                        <View style={[styles.dot, { backgroundColor: s.color }]} />
+                        <Text style={[styles.legendText, { color: colors.text }]}>
+                          {s.name === 'Other' ? 'Other' : `${s.name} ${Math.round(s.pct * 100)}%`}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </Card>
+              )}
+
+              <View style={[styles.rowBetween, { marginTop: 32 }]}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent</Text>
+                <Pressable onPress={() => navigation.navigate('Transactions')}>
+                  <Text style={[styles.link, { color: colors.primary }]}>See all</Text>
                 </Pressable>
               </View>
-              <View style={styles.stackBar}>
-                {segments.map((s) => (
-                  <View key={s.name} style={{ flex: s.pct, backgroundColor: s.color, borderRadius: 6 }} />
-                ))}
-              </View>
-              <View style={styles.legend}>
-                {segments.map((s) => (
-                  <View key={s.name} style={styles.legendItem}>
-                    <View style={[styles.dot, { backgroundColor: s.color }]} />
-                    <Text style={[styles.legendText, { color: colors.text }]}>
-                      {s.name === 'Other' ? 'Other' : `${s.name} ${Math.round(s.pct * 100)}%`}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            </Card>
-          )}
-
-          <View style={[styles.rowBetween, { marginTop: 32 }]}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent</Text>
-            <Pressable onPress={() => navigation.navigate('Transactions')}>
-              <Text style={[styles.link, { color: colors.primary }]}>See all</Text>
-            </Pressable>
-          </View>
-          {monthTx.slice(0, 5).map((t, i, arr) => (
-            <TxRow
-              key={t.id}
-              tx={t}
-              meta={`${t.category} · ${dayLabel(t.date)}${t.notes ? ` · ${t.notes}` : ''}`}
-              last={i === arr.length - 1}
-              onPress={() => navigation.navigate('TransactionDetails', { transaction: t })}
-            />
-          ))}
-          {loaded && monthTx.length === 0 && (
-            <Text style={[styles.empty, { color: colors.textMuted }]}>
-              Nothing here yet. Tap + to add a transaction, or scan your SMS from Profile.
-            </Text>
-          )}
-        </View>
+              {monthTx.slice(0, 5).map((t, i, arr) => (
+                <TxRow
+                  key={t.id}
+                  tx={t}
+                  meta={`${t.category} · ${dayLabel(t.date)}${t.notes ? ` · ${t.notes}` : ''}`}
+                  last={i === arr.length - 1}
+                  onPress={() => navigation.navigate('TransactionDetails', { transaction: t })}
+                />
+              ))}
+              {monthTx.length === 0 && (
+                <Text style={[styles.empty, { color: colors.textMuted }]}>
+                  Nothing here yet. Tap + to add a transaction, or scan your SMS from Profile.
+                </Text>
+              )}
+            </View>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

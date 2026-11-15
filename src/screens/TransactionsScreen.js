@@ -7,8 +7,9 @@ import { fonts } from '../theme/fonts';
 import { useTransactions } from '../services/useTransactions';
 import { getAllCategories, subscribeCategoryChanges } from '../services/categories';
 import { Chip, Segmented, ScreenTitle, TxRow } from '../components/ui';
+import { TransactionListSkeleton } from '../components/Skeleton';
 import { dayHeader, dayKey, formatINR, monthKey, monthName } from '../utils/format';
-import { filterTransactions, filterChips, emptyFilterMessage, filteredTotal } from '../utils/filters';
+import { filterTransactions, filterChips, emptyFilterMessage, filteredTotal, matchesSearch } from '../utils/filters';
 
 const TYPE_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -62,14 +63,8 @@ export default function TransactionsScreen({ navigation, route }) {
 
   const filtered = useMemo(() => {
     let list = filterTransactions(transactions, activeFilter);
-    const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter((t) =>
-        (t.merchant || '').toLowerCase().includes(q) ||
-        (t.category || '').toLowerCase().includes(q) ||
-        (t.bank || '').toLowerCase().includes(q) ||
-        (t.notes || '').toLowerCase().includes(q)
-      );
+    if (searchQuery.trim()) {
+      list = list.filter((t) => matchesSearch(t, searchQuery));
     }
     return list;
   }, [transactions, monthFilter, typeFilter, categoryFilter, searchQuery]);
@@ -108,7 +103,7 @@ export default function TransactionsScreen({ navigation, route }) {
                 style={[styles.activeChip, { backgroundColor: colors.primaryMuted, borderColor: colors.primary }]}
               >
                 <Text style={[styles.activeChipText, { color: colors.text }]}>{c.label}</Text>
-                <Ionicons name="close" size={16} color={colors.text} style={{ marginLeft: 6 }} />
+                <Ionicons name="close" size={16} color={colors.text} style={styles.chipCloseIcon} />
               </Pressable>
             ))}
           </View>
@@ -123,7 +118,7 @@ export default function TransactionsScreen({ navigation, route }) {
         <Ionicons name="search" size={20} color={colors.textMuted} />
         <TextInput
           style={[styles.searchInput, { color: colors.text }]}
-          placeholder="Search people, shops, banks"
+          placeholder="Search people, shops, amounts, banks"
           placeholderTextColor={colors.textMuted}
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -171,7 +166,15 @@ export default function TransactionsScreen({ navigation, route }) {
         )}
         contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
-        ListEmptyComponent={loaded && <Text style={[styles.empty, { color: colors.textMuted }]}>{searchQuery.trim() ? `Nothing matches "${searchQuery.trim()}"` : emptyFilterMessage(activeFilter)}</Text>}
+        ListEmptyComponent={
+          !loaded ? (
+            <TransactionListSkeleton />
+          ) : (
+            <Text style={[styles.empty, { color: colors.textMuted }]}>
+              {searchQuery.trim() ? `Nothing matches "${searchQuery.trim()}"` : emptyFilterMessage(activeFilter)}
+            </Text>
+          )
+        }
       />
     </SafeAreaView>
   );
@@ -182,6 +185,7 @@ const styles = StyleSheet.create({
   activeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   activeChip: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1 },
   activeChipText: { fontFamily: fonts.sansMedium, fontSize: 15 },
+  chipCloseIcon: { marginLeft: 6 },
   activeTotal: { fontFamily: fonts.sans, fontSize: 15, marginTop: 10 },
   container: { flex: 1 },
   list: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 32, maxWidth: 720, width: '100%', alignSelf: 'center' },

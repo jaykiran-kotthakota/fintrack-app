@@ -4,7 +4,7 @@ import { getAnalytics, isSupported } from "firebase/analytics";
 import { initializeAuth, getAuth, GoogleAuthProvider, signInWithCredential, linkWithCredential, onAuthStateChanged, signOut, signInAnonymously, browserLocalPersistence, browserPopupRedirectResolver } from "firebase/auth";
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { getFirestore, initializeFirestore, persistentLocalCache, collection, doc, getDoc, getDocs, query, orderBy, writeBatch } from "firebase/firestore";
+import { getFirestore, initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, getDocs, query, orderBy, writeBatch } from "firebase/firestore";
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
 
@@ -106,11 +106,50 @@ export async function upgradeToGoogle(cred, api) {
     const existing = cred || api.credentialFromError?.(e);
     if (!existing) throw e;
     const guestTxs = await fetchTransactions(); // must read before switching: rules only allow the owner
+    let guestAccounts = [];
+    try {
+      const { listAccounts } = require('./accounts');
+      guestAccounts = await listAccounts();
+    } catch {}
     const { user } = await signInWithCredential(auth, existing);
     if (guestTxs.length) {
       await writeOrQueue(user.uid, guestTxs.map(({ id, ...data }) => ({ action: 'CREATE', id, data })));
     }
+    if (guestAccounts.length) {
+      try {
+        const { saveAccount } = require('./accounts');
+        for (const a of guestAccounts) {
+          await saveAccount(a);
+        }
+      } catch {}
+    }
     return { uid: user.uid, linked: false, merged: guestTxs.length };
+  }
+}
+
+// User profile synced with Firestore so re-login never asks for details again
+export async function loadUserProfile(uid) {
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (snap.exists()) return snap.data();
+  } catch (e) {
+    console.log('Profile load skipped', e?.message);
+  }
+  return null;
+}
+
+export async function saveUserProfile(uid, profile) {
+  if (!uid) return;
+  try {
+    const data = {
+      ...profile,
+      onboardingDone: true,
+      updatedAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'users', uid), data, { merge: true });
+  } catch (e) {
+    console.log('Profile save skipped', e?.message);
   }
 }
 
@@ -327,6 +366,49 @@ export async function deleteTransaction(id) {
 export async function updateTransaction(id, data) {
   const user = await ensureSignedIn();
   await writeOrQueue(user.uid, [{ action: 'SET', id, data }]);
+}
+
+export async function splitTransaction(parentTx, splits) {
+  const user = await ensureSignedIn();
+  const now = Date.now();
+  const writes = [];
+  const childIds = [];
+
+  splits.forEach((split, i) => {
+    const childId = `split_${now}_${i}_${Math.round(split.amount * 100)}`;
+    childIds.push(childId);
+    writes.push({
+      action: 'SET',
+      id: childId,
+      data: {
+        amount: split.amount,
+        type: parentTx.type,
+        merchant: parentTx.merchant || parentTx.category,
+        category: split.category || parentTx.category,
+        currency: parentTx.currency || 'INR',
+        notes: split.notes || parentTx.notes || '',
+        bank: parentTx.bank || 'Manual',
+        raw: `Split from payment (₹${parentTx.amount})`,
+        date: parentTx.date,
+        accountId: split.accountId || null,
+        splitFrom: parentTx.id,
+        source: 'manual',
+      },
+    });
+  });
+
+  writes.push({
+    action: 'SET',
+    id: parentTx.id,
+    data: {
+      ...parentTx,
+      isSplitParent: true,
+      splitInto: childIds,
+    },
+  });
+
+  await writeOrQueue(user.uid, writes);
+  return childIds;
 }
 
 // Fields the user can change; a copy that differs in any of them was edited and is kept
