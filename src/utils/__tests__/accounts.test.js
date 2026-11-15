@@ -67,11 +67,21 @@ test('net worth sums assets and liabilities, skipping closed accounts', () => {
     { id: 'o', kind: 'borrowed', openingBalance: 200, openingAt: OPEN },
     { id: 'z', kind: 'bank', openingBalance: 99999, openingAt: OPEN, closed: true },
   ];
-  expect(netWorth(accounts, bankTxs)).toEqual({ assets: 15000, liabilities: 73700, net: -58700, cashOnHand: 8500 });
+  expect(netWorth(accounts, bankTxs)).toEqual({ assets: 15000, liabilities: 73700, net: -58700, cashOnHand: 8500, investments: 0 });
 });
 
 test('savings progress toward target', () => {
   const s = { id: 's', kind: 'savings', openingBalance: 2500, openingAt: OPEN, target: 10000 };
   expect(savingsProgress(s, [])).toEqual({ saved: 2500, target: 10000, percent: 25 });
   expect(savingsProgress({ ...s, target: undefined }, [])).toEqual({ saved: 2500, target: null, percent: null });
+});
+
+test('net worth adds open investments to assets', () => {
+  const invs = [
+    { id: 'i1', type: 'stock', qty: 10, avgPrice: 1500, currentPrice: 1650 },
+    { id: 'i2', type: 'gold', grams: 1, buyPricePerGram: 6000, closed: true },
+  ];
+  const w = netWorth([bank], bankTxs, invs, '2026-11-15');
+  expect(w).toEqual({ assets: 25000, liabilities: 0, net: 25000, cashOnHand: 8500, investments: 16500 });
+  expect(netWorth([bank], bankTxs).investments).toBe(0);
 });

@@ -1,4 +1,7 @@
 // Pure money logic. Amounts are numbers in rupees; sums are rounded to paise to avoid float drift.
+// eslint-disable-next-line import/no-cycle
+import { portfolioSummary } from './investments';
+
 export const SELF_TRANSFER = 'Self Transfer';
 
 export const isSelfTransfer = (tx) => tx?.category === SELF_TRANSFER;
@@ -68,7 +71,8 @@ export function accountBalance(acc, txs = []) {
   return round2(total);
 }
 
-export function netWorth(accounts = [], txs = []) {
+/** Net worth; open investments (valued as of `today`) count as assets. */
+export function netWorth(accounts = [], txs = [], investments = [], today = undefined) {
   let assets = 0;
   let liabilities = 0;
   let cashOnHand = 0;
@@ -80,7 +84,9 @@ export function netWorth(accounts = [], txs = []) {
       if (a.kind === 'bank') cashOnHand += b;
     }
   });
-  return { assets: round2(assets), liabilities: round2(liabilities), net: round2(assets - liabilities), cashOnHand: round2(cashOnHand) };
+  const invested = investments.length ? portfolioSummary(investments, today).current : 0;
+  assets += invested;
+  return { assets: round2(assets), liabilities: round2(liabilities), net: round2(assets - liabilities), cashOnHand: round2(cashOnHand), investments: round2(invested) };
 }
 
 /** Next date (ms) falling on day-of-month `dueDay`, today or later. */
