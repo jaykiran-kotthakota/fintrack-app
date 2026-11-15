@@ -23,6 +23,8 @@ import OnboardingScreen from './src/screens/OnboardingScreen';
 import ImportScreen from './src/screens/ImportScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
 import AccountFormScreen from './src/screens/AccountFormScreen';
+import InvestmentFormScreen from './src/screens/InvestmentFormScreen';
+import InvestmentDetailsScreen from './src/screens/InvestmentDetailsScreen';
 import { subscribeAuth, loadUserProfile } from './src/services/firebase';
 import { routeFor } from './src/services/authRoute';
 import { initialAppRoute } from './src/services/smsScan';
@@ -252,6 +254,16 @@ function RootApp() {
       <Stack.Screen
         name="AccountForm"
         component={AccountFormScreen}
+        options={{ presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="InvestmentDetails"
+        component={InvestmentDetailsScreen}
+        options={{ presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="InvestmentForm"
+        component={InvestmentFormScreen}
         options={{ presentation: 'modal' }}
       />
       <Stack.Screen

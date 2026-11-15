@@ -39,3 +39,10 @@ test('unauthenticated access denied', async () => {
 test('nothing outside users/{uid} is open', async () => {
   await assertFails(setDoc(doc(env.authenticatedContext('alice').firestore(), 'public/x'), { a: 1 }));
 });
+
+test('owner can write an investment, another user cannot', async () => {
+  const inv = { type: 'stock', name: 'Infosys', qty: 10, avgPrice: 1500 };
+  await assertSucceeds(setDoc(doc(env.authenticatedContext('alice').firestore(), 'users/alice/investments/i1'), inv));
+  await assertFails(setDoc(doc(env.authenticatedContext('mallory').firestore(), 'users/alice/investments/i1'), inv));
+  await assertFails(getDoc(doc(env.authenticatedContext('mallory').firestore(), 'users/alice/investments/i1')));
+});
