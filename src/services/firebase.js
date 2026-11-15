@@ -193,6 +193,7 @@ function sourceKey(t) {
 
 const BATCH_LIMIT = 450; // Firestore allows 500 writes per batch (I10)
 const WRITE_TIMEOUT_MS = 4000;
+const FLUSH_CHUNK = 100;
 
 const txCol = (uid) => collection(db, 'users', uid, 'transactions');
 // Ids the user deleted, so a re-scan doesn't bring them back (C3)
@@ -203,16 +204,28 @@ const deletedCol = (uid) => collection(db, 'users', uid, 'deleted');
  * CREATE only writes when the doc doesn't exist and wasn't deleted by the user,
  * so a re-scan or re-import never overwrites the user's edits (C3).
  */
-async function commitWrites(uid, writes) {
-  let skip = new Set();
-  if (writes.some((w) => w.action === 'CREATE')) {
-    const [existing, deleted] = await Promise.all([getDocs(txCol(uid)), getDocs(deletedCol(uid))]);
-    // A cache-only answer may be missing docs; writing blind would overwrite edits on reconnect
-    if (existing.metadata?.fromCache || deleted.metadata?.fromCache) throw new Error('offline: existing transactions unknown');
-    skip = new Set(existing.docs.map((d) => d.id));
-    existing.docs.forEach((d) => { const k = sourceKey(d.data()); if (k) skip.add(k); });
-    deleted.docs.forEach((d) => { skip.add(d.id); const k = d.data()?.key; if (k) skip.add(k); });
-  }
+// Ids (and source keys) a CREATE must not write: already on the server, or deleted by the user.
+async function loadSkipSet(uid) {
+  const [existing, deleted] = await Promise.all([
+    getDocs(txCol(uid)),
+    // The tombstone list only stops re-scans resurrecting deletions. If it can't be read
+    // (e.g. rules deployed before it existed), save anyway rather than block every sync.
+    getDocs(deletedCol(uid)).catch((err) => {
+      console.warn('[sync] deleted list unreadable, saving anyway', err?.code != null ? String(err.code) : 'unknown', err?.message || String(err));
+      return { docs: [], metadata: {} };
+    }),
+  ]);
+  // A cache-only answer may be missing docs; writing blind would overwrite edits on reconnect
+  if (existing.metadata?.fromCache || deleted.metadata?.fromCache) throw new Error('offline: existing transactions unknown');
+  const skip = new Set(existing.docs.map((d) => d.id));
+  existing.docs.forEach((d) => { const k = sourceKey(d.data()); if (k) skip.add(k); });
+  deleted.docs.forEach((d) => { skip.add(d.id); const k = d.data()?.key; if (k) skip.add(k); });
+  return skip;
+}
+
+async function commitWrites(uid, writes, knownSkip) {
+  let skip = knownSkip || new Set();
+  if (!knownSkip && writes.some((w) => w.action === 'CREATE')) skip = await loadSkipSet(uid);
   const isSkipped = (w) => w.action === 'CREATE' && (skip.has(w.id) || skip.has(sourceKey(w.data)));
   const skippedExisting = new Set(writes.filter(isSkipped).map((w) => w.id)).size;
   const ops = writes.filter((w) => !isSkipped(w));
@@ -353,9 +366,15 @@ async function doFlush() {
   const writes = compactQueue(await readQueue(uid));
   if (writes.length === 0) return;
   try {
-    await commitWrites(uid, writes);
-    // Only drop what was flushed; anything queued meanwhile stays (I8)
-    await unqueueWrites(uid, writes);
+    // One read of what exists, then chunks: each landed chunk leaves the queue at once,
+    // so a failure part-way never re-sends (or strands) what already reached the server
+    const skip = writes.some((w) => w.action === 'CREATE') ? await loadSkipSet(uid) : new Set();
+    for (let i = 0; i < writes.length; i += FLUSH_CHUNK) {
+      const chunk = writes.slice(i, i + FLUSH_CHUNK);
+      await commitWrites(uid, chunk, skip);
+      // Only drop what was flushed; anything queued meanwhile stays (I8)
+      await unqueueWrites(uid, chunk);
+    }
     await clearSyncError(uid);
     console.log('[sync] flushed', writes.length, 'queued writes');
   } catch (err) {

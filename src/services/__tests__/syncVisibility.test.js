@@ -29,7 +29,7 @@ test('syncTransactions reports created / skipped / queued', async () => {
 test('a background commit that fails after the 4 s timeout is recorded, not swallowed', async () => {
   jest.useFakeTimers();
   try {
-    state.readFailures = { deleted: { code: 'permission-denied', message: 'Missing or insufficient permissions.', delayMs: 6000 } };
+    state.readFailures = { transactions: { code: 'permission-denied', message: 'Missing or insufficient permissions.', delayMs: 6000 } };
     const p = syncTransactions([tx(1)]);
     await jest.advanceTimersByTimeAsync(10000);
     const res = await p;
@@ -47,7 +47,7 @@ test('a failing flush is recorded; a later successful flush clears it', async ()
   await new Promise((r) => setTimeout(r, 4100));
   await p;
   state.offline = false;
-  state.readFailures = { deleted: { code: 'permission-denied' } };
+  state.readFailures = { transactions: { code: 'permission-denied' } };
   await flushPendingWrites();
   expect((await getSyncStatus('u1')).lastError).toMatchObject({ code: 'permission-denied' });
   state.readFailures = {};
