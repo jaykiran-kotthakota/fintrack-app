@@ -11,6 +11,14 @@ import { syncTransactions } from './firebase';
 const lastScanKey = (uid) => `last_sms_scan_at:${uid}`;
 const onboardedKey = (uid) => `sms_onboarded:${uid}`;
 const detectedKey = (uid) => `detected_accounts:${uid}`;
+const reportKey = (uid) => `last_sms_scan_report:${uid}`;
+
+/** The ScanReport of the last scan on this phone, or null. */
+export async function getLastScanReport(uid) {
+  try { return JSON.parse((await AsyncStorage.getItem(reportKey(uid))) || 'null'); } catch { return null; }
+}
+
+const saveReport = (uid, report) => AsyncStorage.setItem(reportKey(uid), JSON.stringify(report)).catch(() => {});
 
 /** Bank accounts seen in SMS that the user hasn't added yet, from the last scan. */
 export async function getDetectedAccounts(uid) {
@@ -57,15 +65,37 @@ export async function initialAppRoute(uid) {
 
 /**
  * Reads the last 90 days of SMS and saves any new transactions. Doesn't ask for permission.
- * @returns {{ found: number, added: number|null }} added is null when saved offline for later
+ * Returns and stores a ScanReport:
+ * { at, read, newestSmsAt, parsed, created, skippedExisting, queued, error, found, added }
+ * (found/added kept for the toast; added is null when the writes were queued for later)
  */
 export async function runSmsScan(uid, days = 90) {
-  const smsList = await readRecentSms(days);
+  const at = Date.now();
+  let smsList;
+  try {
+    smsList = await readRecentSms(days);
+  } catch (err) {
+    await saveReport(uid, { at, read: 0, newestSmsAt: null, parsed: 0, created: 0, skippedExisting: 0, queued: 0, error: `Reading SMS failed: ${err?.message || err}` });
+    throw err;
+  }
   const parsed = categorizeBatch(parseSmsBatch(smsList));
-  const added = await syncTransactions(parsed);
+  const res = await syncTransactions(parsed);
   await updateBalancesFromSms(uid, smsList);
   await AsyncStorage.multiSet([[lastScanKey(uid), String(Date.now())], [onboardedKey(uid), 'true']]);
-  return { found: parsed.length, added };
+  const report = {
+    at,
+    read: smsList.length,
+    newestSmsAt: smsList.reduce((m, s) => Math.max(m, Number(s.date) || 0), 0) || null,
+    parsed: parsed.length,
+    created: res.created,
+    skippedExisting: res.skippedExisting,
+    queued: res.queued,
+    error: res.error,
+    found: parsed.length,
+    added: res.queued ? null : res.created,
+  };
+  await saveReport(uid, report);
+  return report;
 }
 
 /** Background once-a-day scan: Android only, and only if SMS access was already granted. */

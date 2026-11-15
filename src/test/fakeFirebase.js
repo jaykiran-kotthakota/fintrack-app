@@ -24,6 +24,12 @@ const firestore = {
   },
   getDocs: async (col) => {
     if (state.offline) throw new Error('offline');
+    // Simulate a collection the deployed rules refuse, optionally after a delay (like Firestore retries).
+    const fail = state.readFailures?.[col.path.split('/').pop()];
+    if (fail) {
+      if (fail.delayMs) await new Promise((r) => setTimeout(r, fail.delayMs));
+      throw Object.assign(new Error(fail.message || fail.code), { code: fail.code });
+    }
     const docs = [...store.entries()]
       .filter(([p]) => p.startsWith(col.path + '/') && !p.slice(col.path.length + 1).includes('/'))
       .map(([p, data]) => ({ id: p.split('/').pop(), data: () => data }));
@@ -85,6 +91,7 @@ function reset() {
   state.cacheOnly = false;
   state.commits = [];
   state.commitDelayMs = 0;
+  state.readFailures = {};
   state.user = { uid: 'u1', isAnonymous: true };
 }
 

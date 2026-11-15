@@ -23,11 +23,25 @@ import { describeError } from '../utils/errors';
 const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label: v }));
 
+const shortDay = (ms) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const shortTime = (ms) => new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** "Last checked 15 Nov, 10:42 · 950 messages · newest from 15 Nov · 12 added" */
+export function smsSyncLine(r) {
+  if (!r) return 'Not checked yet · tap to refresh';
+  const parts = [`Last checked ${shortDay(r.at)}, ${shortTime(r.at)}`];
+  if (r.error && !r.read) return `${parts[0]} · ${r.error}`;
+  parts.push(`${r.read} messages`);
+  if (r.newestSmsAt) parts.push(`newest from ${shortDay(r.newestSmsAt)}`);
+  parts.push(r.queued ? `${r.queued} waiting to sync` : `${r.created} added`);
+  return parts.join(' · ');
+}
+
 export default function ProfileScreen({ navigation }) {
   const user = auth.currentUser;
   const { colors, isDarkMode, toggleTheme, currency, setCurrency } = useTheme();
   const { confirm, notify } = useDialog();
-  const { transactions, reload } = useTransactions(navigation);
+  const { transactions, syncStatus, reload } = useTransactions(navigation);
   const { scanning: smsScanning, refresh: refreshSms } = useSmsRefresh({ onDone: reload });
 
   const [spendingAlerts, setSpendingAlerts] = useState(true);
@@ -237,7 +251,10 @@ export default function ProfileScreen({ navigation }) {
           ))}
           {smsRefreshAvailable() && (
             <Row onPress={smsScanning ? undefined : refreshSms}>
-              <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>Refresh from SMS</Text>
+              <View style={styles.flex}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>SMS sync</Text>
+                <Text style={[styles.rowSub, { color: syncStatus?.lastScan?.error ? colors.danger : colors.textMuted }]}>{smsSyncLine(syncStatus?.lastScan)}</Text>
+              </View>
               <SpinningRefreshIcon spinning={smsScanning} size={20} color={colors.primary} />
             </Row>
           )}

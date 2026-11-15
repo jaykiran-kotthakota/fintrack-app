@@ -213,7 +213,9 @@ async function commitWrites(uid, writes) {
     existing.docs.forEach((d) => { const k = sourceKey(d.data()); if (k) skip.add(k); });
     deleted.docs.forEach((d) => { skip.add(d.id); const k = d.data()?.key; if (k) skip.add(k); });
   }
-  const ops = writes.filter((w) => !(w.action === 'CREATE' && (skip.has(w.id) || skip.has(sourceKey(w.data)))));
+  const isSkipped = (w) => w.action === 'CREATE' && (skip.has(w.id) || skip.has(sourceKey(w.data)));
+  const skippedExisting = new Set(writes.filter(isSkipped).map((w) => w.id)).size;
+  const ops = writes.filter((w) => !isSkipped(w));
   for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
     const batch = writeBatch(db);
     for (const w of ops.slice(i, i + BATCH_LIMIT)) {
@@ -232,40 +234,77 @@ async function commitWrites(uid, writes) {
     }
     await batch.commit();
   }
-  return new Set(ops.filter((w) => w.action === 'CREATE').map((w) => w.id)).size;
+  return { created: new Set(ops.filter((w) => w.action === 'CREATE').map((w) => w.id)).size, skippedExisting };
+}
+
+// The last sync failure, kept until a later commit or flush succeeds, so the UI can show it
+const syncErrorKey = (uid) => `last_sync_error:${uid}`;
+
+async function recordSyncError(uid, label, err) {
+  const code = err?.code != null ? String(err.code) : 'unknown';
+  const message = err?.message || String(err);
+  console.warn(label, code, message);
+  try {
+    await ReactNativeAsyncStorage.setItem(syncErrorKey(uid), JSON.stringify({ at: Date.now(), code, message }));
+  } catch {}
+}
+
+function clearSyncError(uid) {
+  return ReactNativeAsyncStorage.removeItem(syncErrorKey(uid)).catch(() => {});
+}
+
+/** { pending, lastError: {at, code, message}|null, lastScan: ScanReport|null } */
+export async function getSyncStatus(uid) {
+  if (!uid) return { pending: 0, lastError: null, lastScan: null };
+  const parse = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+  const [lastError, lastScan] = await Promise.all([
+    ReactNativeAsyncStorage.getItem(syncErrorKey(uid)).then(parse),
+    ReactNativeAsyncStorage.getItem(`last_sms_scan_report:${uid}`).then(parse),
+  ]);
+  return { pending: compactQueue(await readQueue(uid)).length, lastError, lastScan };
 }
 
 /**
  * Commits now, or queues for later. Offline, Firestore never settles the write,
  * so give up waiting after a few seconds and let the UI move on (I9).
  */
-// Resolves to the number of new docs created, or null when the writes were queued.
+// Resolves to { created, skippedExisting, queued, error }; queued > 0 when the writes went to the queue.
 // Online, a full 90-day scan can take longer than the timeout; the commit keeps running,
 // so once it lands its queued copy is dropped again (otherwise every refresh re-queued
 // the whole scan and "pending" grew by hundreds per tap).
 async function writeOrQueue(uid, writes) {
   let timer;
+  let error = null;
   const commit = commitWrites(uid, writes);
   try {
-    const created = await Promise.race([
+    const res = await Promise.race([
       commit,
       new Promise((resolve) => { timer = setTimeout(() => resolve(null), WRITE_TIMEOUT_MS); }),
     ]);
-    if (created !== null) return created;
-    commit.then(() => unqueueWrites(uid, writes), () => {});
+    if (res !== null) {
+      await clearSyncError(uid);
+      return { ...res, queued: 0, error: null };
+    }
+    // Still running: its outcome must not be thrown away (that hid the Nov 2026 sync outage)
+    commit.then(
+      () => Promise.all([unqueueWrites(uid, writes), clearSyncError(uid)]),
+      (err) => recordSyncError(uid, '[sync] background commit failed', err),
+    );
   } catch (err) {
     console.log('Write failed, queuing offline', err?.message);
+    await recordSyncError(uid, '[sync] commit failed', err);
+    error = err?.code ? String(err.code) : err?.message || 'unknown';
   } finally {
     clearTimeout(timer);
   }
   await queuePendingWrites(uid, writes);
-  return null;
+  return { created: 0, skippedExisting: 0, queued: writes.length, error };
 }
 
-// Returns how many transactions were new, or null if they were queued offline
+// Returns { created, skippedExisting, queued, error }
 export async function syncTransactions(transactions) {
   const user = await ensureSignedIn();
-  if (!transactions || transactions.length === 0) return 0;
+  if (!transactions || transactions.length === 0) return { created: 0, skippedExisting: 0, queued: 0, error: null };
   return writeOrQueue(user.uid, transactions.map((t) => ({ action: 'CREATE', id: txId(t), data: t })));
 }
 
@@ -317,9 +356,10 @@ async function doFlush() {
     await commitWrites(uid, writes);
     // Only drop what was flushed; anything queued meanwhile stays (I8)
     await unqueueWrites(uid, writes);
-    console.log('Flushed', writes.length, 'offline transactions');
+    await clearSyncError(uid);
+    console.log('[sync] flushed', writes.length, 'queued writes');
   } catch (err) {
-    console.error('Failed to flush offline transactions', err);
+    await recordSyncError(uid, '[sync] flush failed', err);
   }
 }
 

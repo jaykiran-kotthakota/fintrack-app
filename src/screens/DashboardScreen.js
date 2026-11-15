@@ -4,7 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/fonts';
-import { auth } from '../services/firebase';
+import { auth, flushPendingWrites } from '../services/firebase';
+import { useDialog } from '../components/Dialog';
+import { describeError } from '../utils/errors';
 import { useNetworkStatus } from '../services/networkMonitor';
 import { useTransactions } from '../services/useTransactions';
 import { SmsRefreshButton } from '../components/SmsRefresh';
@@ -18,7 +20,8 @@ import {
 export default function DashboardScreen({ navigation }) {
   const { colors } = useTheme();
   const { isOnline } = useNetworkStatus();
-  const { transactions, pendingCount, refreshing, loaded, reload } = useTransactions(navigation);
+  const { transactions, pendingCount, syncStatus, refreshing, loaded, reload } = useTransactions(navigation);
+  const { confirm } = useDialog();
   const [selectedMonth, setSelectedMonth] = useState(null);
   const user = auth.currentUser;
 
@@ -67,7 +70,22 @@ export default function DashboardScreen({ navigation }) {
           </Pressable>
           <View style={styles.headerRight}>
             {!isOnline && <StatusPill icon="cloud-offline-outline" label="Cached" />}
-            {pendingCount > 0 && <StatusPill icon="time-outline" label={`${pendingCount} pending`} />}
+            {pendingCount > 0 && (syncStatus?.lastError ? (
+              <StatusPill
+                icon="alert-circle-outline"
+                danger
+                label={`${pendingCount} not synced — tap for details`}
+                onPress={async () => {
+                  const retry = await confirm({
+                    title: 'Transactions not synced',
+                    message: describeError(syncStatus.lastError, 'Syncing transactions'),
+                    confirmLabel: 'Retry now',
+                    cancelLabel: 'Close',
+                  });
+                  if (retry) { await flushPendingWrites(); reload(); }
+                }}
+              />
+            ) : <StatusPill icon="time-outline" label={`${pendingCount} waiting to sync`} />)}
             <SmsRefreshButton onDone={reload} auto />
             <Pressable
               style={[styles.bell, { borderColor: colors.border, backgroundColor: colors.surface }]}
@@ -167,13 +185,14 @@ export default function DashboardScreen({ navigation }) {
   );
 }
 
-function StatusPill({ icon, label }) {
+function StatusPill({ icon, label, danger, onPress }) {
   const { colors } = useTheme();
+  const tint = danger ? colors.danger : colors.textMuted;
   return (
-    <View style={[styles.pill, { borderColor: colors.border }]}>
-      <Ionicons name={icon} size={12} color={colors.textMuted} />
-      <Text style={[styles.pillText, { color: colors.textMuted }]}>{label}</Text>
-    </View>
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} style={[styles.pill, { borderColor: danger ? colors.danger : colors.border }]}>
+      <Ionicons name={icon} size={12} color={tint} />
+      <Text style={[styles.pillText, { color: tint }]}>{label}</Text>
+    </Pressable>
   );
 }
 

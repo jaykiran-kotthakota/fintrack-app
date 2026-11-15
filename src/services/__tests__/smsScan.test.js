@@ -37,7 +37,7 @@ describe('initialAppRoute', () => {
   });
   test('after a scan the app opens on Main', async () => {
     readRecentSms.mockResolvedValue(SMS);
-    syncTransactions.mockResolvedValue(1);
+    syncTransactions.mockResolvedValue({ created: 1, skippedExisting: 0, queued: 0, error: null });
     await runSmsScan('u1');
     expect(await initialAppRoute('u1')).toBe('Main');
   });
@@ -53,16 +53,16 @@ describe('initialAppRoute', () => {
 
 test('runSmsScan reports how many new transactions were added', async () => {
   readRecentSms.mockResolvedValue(SMS);
-  syncTransactions.mockResolvedValue(1);
-  expect(await runSmsScan('u1')).toEqual({ added: 1, found: 1 });
+  syncTransactions.mockResolvedValue({ created: 1, skippedExisting: 0, queued: 0, error: null });
+  expect(await runSmsScan('u1')).toMatchObject({ added: 1, found: 1, created: 1 });
   expect(syncTransactions.mock.calls[0][0][0]).toMatchObject({ amount: 250, merchant: 'SWIGGY', category: expect.any(String) });
 });
 
 describe('autoScanIfDue', () => {
-  beforeEach(() => { readRecentSms.mockResolvedValue(SMS); syncTransactions.mockResolvedValue(1); });
+  beforeEach(() => { readRecentSms.mockResolvedValue(SMS); syncTransactions.mockResolvedValue({ created: 1, skippedExisting: 0, queued: 0, error: null }); });
   test('runs once a day when SMS permission is already granted', async () => {
     hasSmsPermission.mockResolvedValue(true);
-    expect(await autoScanIfDue('u1')).toEqual({ added: 1, found: 1 });
+    expect(await autoScanIfDue('u1')).toMatchObject({ added: 1, found: 1 });
     expect(await autoScanIfDue('u1')).toBeNull();
     expect(readRecentSms).toHaveBeenCalledTimes(1);
   });
@@ -85,7 +85,7 @@ describe('balances during the scan', () => {
 
   test('updates a matching account with the SMS balance', async () => {
     readRecentSms.mockResolvedValue(BAL);
-    syncTransactions.mockResolvedValue(1);
+    syncTransactions.mockResolvedValue({ created: 1, skippedExisting: 0, queued: 0, error: null });
     listAccounts.mockResolvedValue([{ id: 'a', kind: 'bank', last4: '1234', openingAt: '2025-01-01T00:00:00Z' }]);
     await runSmsScan('u1');
     expect(updateAccounts).toHaveBeenCalledWith([expect.objectContaining({ id: 'a', reportedBalance: 9750 })]);
@@ -93,7 +93,7 @@ describe('balances during the scan', () => {
 
   test('remembers accounts seen in SMS but not added yet', async () => {
     readRecentSms.mockResolvedValue(BAL);
-    syncTransactions.mockResolvedValue(1);
+    syncTransactions.mockResolvedValue({ created: 1, skippedExisting: 0, queued: 0, error: null });
     listAccounts.mockResolvedValue([]);
     await runSmsScan('u1');
     expect(await getDetectedAccounts('u1')).toEqual([{ bankName: 'HDFC', last4: '1234' }]);
@@ -101,8 +101,8 @@ describe('balances during the scan', () => {
 
   test('an accounts failure never fails the scan', async () => {
     readRecentSms.mockResolvedValue(BAL);
-    syncTransactions.mockResolvedValue(1);
+    syncTransactions.mockResolvedValue({ created: 1, skippedExisting: 0, queued: 0, error: null });
     listAccounts.mockRejectedValue(new Error('offline'));
-    await expect(runSmsScan('u1')).resolves.toEqual({ found: 1, added: 1 });
+    await expect(runSmsScan('u1')).resolves.toMatchObject({ found: 1, added: 1 });
   });
 });

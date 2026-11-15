@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { fetchTransactions, getPendingWritesCount, dedupeTransactionsOnce } from './firebase';
+import { auth, fetchTransactions, getSyncStatus, dedupeTransactionsOnce } from './firebase';
 import { scheduleWeeklyDigest } from './notifications';
 
 // Loads transactions whenever the screen gains focus.
 export function useTransactions(navigation) {
   const [transactions, setTransactions] = useState([]);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [syncStatus, setSyncStatus] = useState({ pending: 0, lastError: null, lastScan: null });
   const [refreshing, setRefreshing] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -18,7 +18,7 @@ export function useTransactions(navigation) {
       if (removed) console.log('Deduped', removed);
       setTransactions(data);
       scheduleWeeklyDigest(data).catch((e) => console.warn('Digest scheduling failed', e));
-      setPendingCount(await getPendingWritesCount());
+      setSyncStatus(await getSyncStatus(auth.currentUser?.uid));
     } finally {
       setRefreshing(false);
       setLoaded(true);
@@ -30,5 +30,5 @@ export function useTransactions(navigation) {
     return unsub;
   }, [navigation]);
 
-  return { transactions, pendingCount, refreshing, loaded, reload: load };
+  return { transactions, pendingCount: syncStatus.pending, syncStatus, refreshing, loaded, reload: load };
 }
