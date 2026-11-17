@@ -4,6 +4,7 @@ import { getAnalytics, isSupported } from "firebase/analytics";
 import { initializeAuth, getAuth, GoogleAuthProvider, signInWithCredential, linkWithCredential, onAuthStateChanged, signOut, signInAnonymously, browserLocalPersistence, browserPopupRedirectResolver } from "firebase/auth";
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import { refreshWidgets } from '../widgets/refresh';
 import { getFirestore, initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, getDocs, query, orderBy, writeBatch } from "firebase/firestore";
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
@@ -67,7 +68,7 @@ export function subscribeAuth(callback) {
 // Local caches are per user so a different account on this device never sees them (I11)
 const cacheKey = (uid) => `cached_transactions:${uid}`;
 const queueKey = (uid) => `pending_writes:${uid}`;
-const LOCAL_USER_KEYS = ['user_profile', 'onboarding_done', 'cached_transactions', 'pending_writes', 'cached_accounts', 'detected_accounts'];
+const LOCAL_USER_KEYS = ['user_profile', 'onboarding_done', 'cached_transactions', 'pending_writes', 'cached_accounts', 'detected_accounts', 'widget_uid'];
 
 export async function logout() {
   const uid = auth.currentUser?.uid;
@@ -403,6 +404,7 @@ export async function fetchTransactions() {
     const snap = await getDocs(query(txCol(user.uid), orderBy('date', 'desc')));
     const data = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     await ReactNativeAsyncStorage.setItem(cacheKey(user.uid), JSON.stringify(data));
+    refreshWidgets();
     return data;
   } catch (err) {
     console.log('fetchTransactions: Network failed, falling back to cache');

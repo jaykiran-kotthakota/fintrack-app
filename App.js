@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Platform, StyleSheet, useWindowDimensions, Pressable, Text } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { linking, trackWidgetUser } from './src/widgets/linking';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -189,6 +190,7 @@ function RootApp() {
 
   useEffect(() => {
     const unsubscribe = subscribeAuth(async (u) => {
+      trackWidgetUser(u?.uid || null);
       if (u && !u.isAnonymous) {
         let done = await AsyncStorage.getItem('onboarding_done');
         // Returning user: check local storage first, then Firestore profile
@@ -278,7 +280,7 @@ function RootApp() {
       <View style={[styles.webContainer, { backgroundColor: colors.bg }]}>
         <OfflineBanner />
         <UpdateBanner />
-        <NavigationContainer theme={navTheme}>
+        <NavigationContainer theme={navTheme} linking={linking}>
           <StatusBar style={isDarkMode ? 'light' : 'dark'} />
           <Stack.Navigator key={user?.uid || 'signed-out'} initialRouteName={route === 'app' ? startRoute : undefined} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
             {route === 'auth' ? (

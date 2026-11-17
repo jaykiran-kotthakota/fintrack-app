@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { refreshWidgets } from '../widgets/refresh';
 import { readRecentSms, hasSmsPermission } from './smsReader';
 import { parseSmsBatch, parseBalances, detectAccounts } from '../utils/smsParser';
 import { applyReportedBalances } from '../utils/money';
@@ -96,6 +97,7 @@ export async function runSmsScan(uid, days = 90) {
     pendingReason: res.pendingReason || null,
   };
   await saveReport(uid, report);
+  refreshWidgets();
   return report;
 }
 

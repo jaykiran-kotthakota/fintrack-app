@@ -12,15 +12,21 @@ import { useAccounts } from '../services/useAccounts';
 import { describeError } from '../utils/errors';
 
 export default function TransactionDetailsScreen({ route, navigation }) {
-  const [transaction, setTransaction] = useState(route.params.transaction);
+  // A widget deep link (fintrack://tx/<id>) passes only the id; the full record loads below.
+  const txId = route.params.transaction?.id ?? route.params.id;
+  const [transaction, setTransaction] = useState(route.params.transaction || null);
   const { colors } = useTheme();
   const { confirm, notify } = useDialog();
   const { accounts } = useAccounts(navigation);
 
-  useEffect(() => navigation.addListener('focus', async () => {
-    const fresh = await getTransaction(route.params.transaction.id).catch(() => null);
-    if (fresh) setTransaction(fresh);
-  }), [navigation, route.params.transaction.id]);
+  useEffect(() => {
+    const load = async () => {
+      const fresh = await getTransaction(txId).catch(() => null);
+      if (fresh) setTransaction(fresh);
+    };
+    if (!route.params.transaction) load();
+    return navigation.addListener('focus', load);
+  }, [navigation, txId]);
 
   const [deleting, setDeleting] = useState(false);
   const [showAccountPicker, setShowAccountPicker] = useState(false);
@@ -32,6 +38,8 @@ export default function TransactionDetailsScreen({ route, navigation }) {
     { amount: '', accountId: null, notes: '' },
   ]);
   const [splitting, setSplitting] = useState(false);
+
+  if (!transaction) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} />;
 
   const isDebit = transaction.type === 'debit';
   const dateStr = new Date(transaction.date).toLocaleString('en-IN', {

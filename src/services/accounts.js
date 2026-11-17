@@ -2,6 +2,7 @@
 // The cache is written first so the UI never waits on the network; writes that don't
 // reach Firestore within a few seconds stay marked pending and are retried on the next online list.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { refreshWidgets } from '../widgets/refresh';
 import { collection, doc, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
 import { db, ensureSignedIn } from './firebase';
 
@@ -12,7 +13,7 @@ const col = (uid) => collection(db, 'users', uid, 'accounts');
 async function readCache(uid) {
   try { return JSON.parse((await AsyncStorage.getItem(cacheKey(uid))) || '[]'); } catch { return []; }
 }
-const writeCache = (uid, list) => AsyncStorage.setItem(cacheKey(uid), JSON.stringify(list));
+const writeCache = (uid, list) => AsyncStorage.setItem(cacheKey(uid), JSON.stringify(list)).then(() => { refreshWidgets(); });
 
 // true when the write landed, false when it timed out or failed (it stays pending)
 async function tryWrite(promise) {

@@ -34,3 +34,13 @@ test('delete asks through the in-app dialog, then deletes', async () => {
   await act(async () => { fireEvent.press(r.getByLabelText('Delete')); });
   expect(deleteTransaction).toHaveBeenCalledWith('t9');
 });
+
+test('a widget deep link (only an id) loads the transaction from the cache', async () => {
+  const tx = { id: 'w1', amount: 99, type: 'debit', merchant: 'Cafe Widget', category: 'Food & Dining', date: 1760000000000 };
+  getTransaction.mockResolvedValue(tx);
+  const navigation = { addListener: () => () => {}, navigate: jest.fn(), goBack: jest.fn() };
+  const r = await render(<TransactionDetailsScreen route={{ params: { id: 'w1' } }} navigation={navigation} />);
+  await act(async () => {});
+  expect(getTransaction).toHaveBeenCalledWith('w1');
+  expect(r.getByText('Cafe Widget')).toBeTruthy();
+});

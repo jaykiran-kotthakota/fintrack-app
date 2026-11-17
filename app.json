@@ -2,7 +2,10 @@
   "expo": {
     "name": "RupeeTrail",
     "slug": "fintrack",
-    "scheme": "com.jaykiran.fintrack",
+    "scheme": [
+      "com.jaykiran.fintrack",
+      "fintrack"
+    ],
     "version": "1.4.0",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
@@ -23,7 +26,51 @@
     },
     "plugins": [
       "@react-native-google-signin/google-signin",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "react-native-android-widget",
+        {
+          "fonts": [
+            "./assets/fonts/Inter_400Regular.ttf",
+            "./assets/fonts/Inter_600SemiBold.ttf"
+          ],
+          "widgets": [
+            {
+              "name": "FinSpend",
+              "label": "Spent this month",
+              "description": "This month's spending at a glance",
+              "minWidth": "180dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 3,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "FinRecent",
+              "label": "Recent",
+              "description": "Your latest transactions",
+              "minWidth": "250dp",
+              "minHeight": "180dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 3,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "FinSnapshot",
+              "label": "Money",
+              "description": "Net worth, cash, owed and invested",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
     ],
     "extra": {
       "eas": {
