@@ -10,9 +10,6 @@
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "backgroundColor": "#F4F2EC"
-    },
     "android": {
       "package": "com.jaykiran.fintrack",
       "googleServicesFile": "./google-services.json",
