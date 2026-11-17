@@ -74,5 +74,15 @@
       "/tests/rules.test.mjs"
     ],
     "globalSetup": "./jest.globalSetup.js"
+  },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "listUnknownPackages": false,
+        "exclude": [
+          "@react-native-ml-kit/text-recognition"
+        ]
+      }
+    }
   }
 }

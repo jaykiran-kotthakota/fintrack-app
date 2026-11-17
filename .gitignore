@@ -6,3 +6,8 @@ dist/
 .env
 .vercel
 .superpowers/
+
+# Expo: generated native folders and local state (regenerated at build time)
+/android
+/ios
+.expo/

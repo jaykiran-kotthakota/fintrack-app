@@ -1,7 +1,0 @@
-<resources>
-  <string name="app_name">RupeeTrail</string>
-  <string name="expo_runtime_version">1.4.0</string>
-  <string name="widget_finspend_description" translatable="false">This month\'s spending at a glance</string>
-  <string name="widget_finrecent_description" translatable="false">Your latest transactions</string>
-  <string name="widget_finsnapshot_description" translatable="false">Net worth, cash, owed and invested</string>
-</resources>
