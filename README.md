@@ -1,70 +1,104 @@
-# FinTrack
+# FinTrack (RupeeTrail)
 
-Android app that reads bank/UPI SMS on-device, auto-categorizes transactions,
-and syncs them to your own free Firebase project — so the same data shows up
-on a web dashboard later. Green, dark, modern UI.
+A personal money tracker for Android and web. It reads your bank SMS on the phone, adds the transactions it finds, and shows where your money goes. You can also add accounts, loans, savings, investments and manual entries.
 
-## Why Android-only for SMS
+Android package: `com.jaykiran.fintrack` · Firebase project: `fintrack-efb60` · Expo SDK 58 · React Native 0.88
 
-iOS does not allow any third-party app to read SMS. This is an OS-level
-restriction, not a limitation of this app. So the "auto-detect from Messages"
-feature only runs on Android. A laptop/web dashboard is still fully possible —
-it just reads the *already-synced* data from Firebase instead of SMS directly.
+## What it does
 
-## 1. Prerequisites
+| Tab | What you see |
+|---|---|
+| **Home** | This month's spending, income, top categories, recent transactions, and the refresh button |
+| **Activity** | Every transaction, with filters for spent/received, month and category, search by name/amount, and removable filter chips |
+| **Money** | **Overview** (net worth, bank accounts, savings goals, loans and cards, money lent/borrowed, savings & investments) and **Insights** (charts by category and month; tap a category or month to open Activity filtered to it) |
+| **Profile** | Sign-in (guest or Google), categories, SMS settings, refresh, app version and updates |
 
-- Node.js 18+
-- Android Studio (for the emulator) or a physical Android phone with USB debugging on
-- A free Firebase project: https://console.firebase.google.com
-  - Create project → Build → Firestore Database → Create (test mode)
-  - Build → Authentication → Sign-in method → enable "Anonymous"
-  - Project settings → General → Add app → Web → copy the config object
+Other features: home-screen widgets (Spent this month, Recent, Money snapshot), daily automatic SMS scan, "Self Transfer" category that is excluded from spending, PDF/spreadsheet/screenshot statement import, notifications for weekly digests, and in-app updates.
 
-## 2. Setup
+## Using it — Android
+
+1. Install the app and open it. You can **continue as guest** (data stays on the phone) or **sign in with Google** (data syncs to your account).
+2. Choose **Scan my SMS** and allow SMS access. FinTrack reads the last 90 days of bank and UPI messages on the phone; nothing leaves the phone except saving to your own Firebase data.
+3. Transactions appear on **Home** and **Activity**. Tap one to edit its amount, category, type or merchant. Choose **Self Transfer** for money moved between your own accounts so it isn't counted as spending.
+4. Add accounts and savings on **Money → Overview**. Balances update from bank SMS ("Avl Bal") when available.
+5. Add stocks, mutual funds/SIPs, FDs, RDs, gold, PPF/EPF/NPS or other holdings under **Money → Savings & investments**, and update their values yourself.
+6. Add widgets from the launcher's widget menu: **Spent this month**, **Recent**, **Money**.
+7. The **refresh** icon on Home rescans SMS. A new daily scan runs automatically once per day when SMS access is on.
+8. Updates arrive as a banner ("Update ready — Restart") or under **Profile → About & updates**.
+
+## Using it — Web
+
+Open the hosted site, or run it locally (see below). On the web there is no SMS reading, widgets, notifications or phone updates; you can add transactions, accounts and investments manually, import statements, and see all charts.
+
+## Commands
 
 ```bash
-cd fintrack-app
+# one-time: install dependencies (run from the workspace root that holds node_modules)
 npm install
+
+# run in the browser
+npx expo start --web --port 8091
+
+# tests
+npx jest
+
+# web build (output in dist/)
+npx expo export --platform web --output-dir dist
+
+# Firestore security-rules tests (needs Java 21 and firebase-tools)
+npm run test:rules
+
+# Android release APK on this Mac (installs over the EAS-signed app)
+npx eas-cli@latest build -p android --profile preview --local --output rupeetrail.apk
+adb install -r rupeetrail.apk
+
+# over-the-air update for code-only changes (no reinstall)
+npx eas-cli@latest update --channel preview --environment preview --platform android
 ```
 
-Paste your Firebase config into `src/services/firebase.js` (replace the
-`YOUR_...` placeholders).
+Configuration: Firebase settings come from `EXPO_PUBLIC_FIREBASE_*` environment variables (a git-ignored `.env`, or EAS environment variables for cloud builds). The Firebase web config is not secret; security is enforced by `firestore.rules`.
 
-## 3. Run it (dev mode, no APK needed yet)
+## Tables and data stored
 
-```bash
-npx expo run:android
+Cloud (Firestore, per user `users/{uid}`, only that user can read or write it — see `firestore.rules`):
+
+| Path | Contents |
+|---|---|
+| `users/{uid}` | profile (`user_profile`) |
+| `users/{uid}/transactions/{id}` | one document per transaction: amount, type (debit/credit), merchant, date, category, account, source (sms/manual/import), notes, `createdAt` |
+| `users/{uid}/deleted/{id}` | tombstones of deleted transactions, so SMS rescans never bring them back |
+| `users/{uid}/accounts/{id}` | bank accounts, cards, savings goals, loans, money lent/borrowed: name, kind, last-4, opening and reported balance, EMI, etc. |
+| `users/{uid}/investments/{id}` | stocks, MF/SIPs, FDs, RDs, gold, retirement, other: quantities, rates, dates, current value |
+
+On the phone (AsyncStorage, local only):
+
+| Key | Contents |
+|---|---|
+| `cached_transactions:{uid}`, `cached_accounts:{uid}` | last loaded copies, for offline use |
+| `pending_writes:{uid}` | saves waiting to reach the cloud (flushed when online) |
+| `last_sms_scan_at:{uid}`, `last_sms_scan_report:{uid}` | when the last SMS scan ran and what it found |
+| `last_sync_error:{uid}` | the last sync failure, shown on the red "not synced" chip |
+| `custom_categories`, `hidden_categories`, `onboarding_done`, `detected_accounts` | preferences and suggestions |
+| `investments:{uid}` | investment cache |
+
+## How data flows
+
+1. SMS → parsed on the phone (`src/utils/smsParser.js`) → categorised → saved as transactions.
+2. Each save goes to Firestore. If it takes more than 4 seconds, it continues in the background; if the phone is offline, it is queued in `pending_writes` and sent later.
+3. Duplicates are blocked: a transaction already in the cloud, or deleted by you, is never created again.
+4. Your edits are never overwritten by a rescan.
+
+## Project layout
+
+```
+src/services/   Firebase, SMS reading, scan pipeline, accounts, investments
+src/utils/      SMS and statement parsers, categoriser, money maths, investment valuation
+src/screens/    Home, Activity, Money, Profile, editors and details
+src/widgets/    Android home-screen widgets
+modules/sms-inbox/  native Android SMS inbox reader
+firestore.rules  per-user security rules
 ```
 
-This builds a debug version onto a connected phone/emulator and gives you a
-live dev session — good for testing the SMS parser against your real inbox
-before you build the final APK.
+## Status
 
-## 4. Build a real APK (sideloadable, no Play Store)
-
-```bash
-npm install -g eas-cli
-eas login          # free Expo account
-eas build:configure
-eas build -p android --profile preview
-```
-
-EAS builds it in the cloud and gives you a download link for a `.apk` you can
-sideload directly onto your phone (Settings → allow install from unknown
-sources). No Play Store submission needed.
-
-## 5. Tune the categorizer
-
-`src/utils/categorizer.js` is a plain keyword map — add merchant names you
-see in your own SMS as you go. `src/utils/smsParser.js` has the regex
-patterns for each bank's SMS format; if a transaction isn't detected, paste
-the raw SMS text into a new pattern there.
-
-## Roadmap (not built yet)
-
-- **Web/laptop dashboard**: same Firestore data, plain React + the same
-  `theme/colors.js` — reuses `DashboardScreen` logic almost as-is.
-- **Wear OS companion**: small "spent today" tile, separate native module —
-  worth doing once the phone app is stable, since it's a distinct build.
-- **Smarter categorization**: swap the keyword map for a Claude API call on
-  uncategorized merchants only, cached so you're not calling it repeatedly.
+Verified: 231 unit tests pass; Firestore rules tests pass on the emulator; web build works. SMS sync on the phone was being fixed at the time of writing — check the red chip on Home, which shows the exact error if anything is still failing.
