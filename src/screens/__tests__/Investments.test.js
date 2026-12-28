@@ -58,10 +58,32 @@ describe('InvestmentForm', () => {
     expect(saveInvestment).toHaveBeenCalledWith(expect.objectContaining({ type: 'stock', name: 'Infosys', qty: 10, avgPrice: 1500 }));
     expect(navigation.goBack).toHaveBeenCalled();
   });
+
+  test('Save & add another accepts invested amount directly and keeps stock form open', async () => {
+    const navigation = nav();
+    const { getByText, getByPlaceholderText, findByText } = await mountForm({ type: 'stock' }, navigation);
+    await act(async () => {
+      fireEvent.changeText(getByPlaceholderText('e.g. Infosys'), 'TCS');
+      fireEvent.changeText(getByPlaceholderText('Number of shares'), '5');
+      fireEvent.changeText(getByPlaceholderText('Total invested amount'), '18000');
+      fireEvent.changeText(getByPlaceholderText("Today's price per share"), '4000');
+    });
+    await act(async () => { fireEvent.press(getByText('Save & add another')); });
+    expect(saveInvestment).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'stock',
+      name: 'TCS',
+      qty: 5,
+      invested: 18000,
+      currentPrice: 4000,
+    }));
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(await findByText(/TCS saved/)).toBeTruthy();
+    expect(getByPlaceholderText('e.g. Infosys').props.value).toBe('');
+  });
 });
 
 describe('InvestmentDetails', () => {
-  test('"Update value" saves through updateInvestmentValue', async () => {
+  test('"Update value" saves through updateInvestmentValue and shows share details', async () => {
     listInvestments.mockResolvedValue([
       { id: 'i1', type: 'stock', name: 'Infosys', qty: 10, avgPrice: 1500, currentPrice: 1600, valueUpdatedAt: new Date(Date.now() - 3 * 86400000).toISOString() },
       { id: 'g', type: 'gold', name: 'Coins', grams: 1, buyPricePerGram: 1 },
@@ -71,6 +93,8 @@ describe('InvestmentDetails', () => {
     await act(async () => { for (const fn of focusListeners) await fn(); });
     expect(await r.findByText('Infosys')).toBeTruthy();
     expect(r.queryByText('Coins')).toBeNull();
+    expect(r.getByText(/10 stocks · Avg/)).toBeTruthy();
+    expect(r.getByText(/Present/)).toBeTruthy();
     expect(r.getByText(/Value updated 3 days ago/)).toBeTruthy();
     await act(async () => { fireEvent.press(r.getByText('Update value')); });
     await act(async () => { fireEvent.changeText(r.getByPlaceholderText('Current price per share'), '1650'); });

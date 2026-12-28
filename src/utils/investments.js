@@ -87,8 +87,11 @@ export function valuation(inv, today = todayStr()) {
   switch (inv.type) {
     case 'stock': {
       const qty = num(inv.qty) || 0;
+      const avg = num(inv.avgPrice) || 0;
+      const invested = num(inv.invested) != null ? num(inv.invested) : qty * avg;
       const price = num(inv.currentPrice);
-      return withGain(qty * (num(inv.avgPrice) || 0), price == null ? null : qty * price);
+      const current = price != null ? qty * price : num(inv.currentValue);
+      return withGain(invested, current);
     }
     case 'mf': {
       const sip = inv.mode !== 'lumpsum' && num(inv.sipAmount) && num(inv.sipDay) && inv.startDate;
@@ -151,8 +154,9 @@ export function portfolioSummary(investments = [], today = todayStr()) {
     invested += v.invested;
     current += v.current;
     if (v.gain != null) { gain += v.gain; gainBase += v.invested; }
-    const t = byType.get(inv.type) || { type: inv.type, invested: 0, current: 0, count: 0 };
+    const t = byType.get(inv.type) || { type: inv.type, invested: 0, current: 0, count: 0, items: [] };
     t.invested += v.invested; t.current += v.current; t.count += 1;
+    t.items.push({ ...inv, val: v });
     byType.set(inv.type, t);
     if (v.nextSipDate && v.nextSipDate <= horizon) upcoming.push({ id: inv.id, name: inv.name, kind: 'sip', date: v.nextSipDate });
     if (v.maturityDate && !v.matured && v.maturityDate <= horizon) upcoming.push({ id: inv.id, name: inv.name, kind: 'maturity', date: v.maturityDate });

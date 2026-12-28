@@ -163,6 +163,24 @@ describe('Savings & investments', () => {
     expect(navigation.navigate).toHaveBeenLastCalledWith('InvestmentForm', {});
   });
 
+  test('expands stocks and SIPs with individual sub-holdings and quick-add actions', async () => {
+    listInvestments.mockResolvedValue([
+      ...INVS,
+      { id: 'm1', type: 'mf', name: 'Nifty 50 Index', mode: 'sip', sipAmount: 5000, sipDay: 5, startDate: '2026-08-05', currentValue: 22000 },
+    ]);
+    const navigation = nav();
+    const { findByText, getAllByText, getByText, getByLabelText } = await mount(navigation);
+    expect(await findByText('Infosys')).toBeTruthy();
+    expect(getByText('TCS')).toBeTruthy();
+    expect(getByText(/10 stocks · Inv ₹15,000 · Now ₹1,650/)).toBeTruthy();
+    expect(getAllByText('Nifty 50 Index').length).toBeGreaterThanOrEqual(1);
+    expect(getByText(/SIP ₹5,000\/mo/)).toBeTruthy();
+    await act(async () => { fireEvent.press(getByLabelText('Add Stocks')); });
+    expect(navigation.navigate).toHaveBeenCalledWith('InvestmentForm', { type: 'stock' });
+    await act(async () => { fireEvent.press(getByText('Infosys')); });
+    expect(navigation.navigate).toHaveBeenCalledWith('InvestmentForm', { investment: expect.objectContaining({ id: 'i1', name: 'Infosys' }) });
+  });
+
   test('empty state invites adding an investment', async () => {
     listInvestments.mockResolvedValue([]);
     const { findByText, getByText } = await mount();

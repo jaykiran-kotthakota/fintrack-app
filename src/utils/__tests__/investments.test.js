@@ -63,6 +63,11 @@ describe('valuation', () => {
       .toMatchObject({ invested: 60000, current: 72000, gain: 12000, gainPct: 20 });
   });
 
+  it('stock uses explicit invested override when present', () => {
+    expect(valuation({ type: 'stock', qty: 10, invested: 14000, currentPrice: 1600 }, '2026-11-15'))
+      .toMatchObject({ invested: 14000, current: 16000, gain: 2000 });
+  });
+
   it('retirement and other use stored values', () => {
     expect(valuation({ type: 'retirement', kind: 'PPF', invested: 100, currentValue: 120 }, '2026-11-15')).toMatchObject({ invested: 100, current: 120, gain: 20 });
     expect(valuation({ type: 'other', invested: 100 }, '2026-11-15')).toMatchObject({ current: 100, gain: null });
@@ -76,7 +81,7 @@ describe('portfolioSummary', () => {
     { id: 'f', name: 'SBI FD', type: 'fd', principal: 100000, ratePct: 7, startDate: '2025-12-01', tenureMonths: 12 },
     { id: 'x', name: 'Old', type: 'stock', qty: 1, avgPrice: 999, closed: true },
   ];
-  it('totals, excludes closed, and lists upcoming in date order', () => {
+  it('totals, excludes closed, populates items per type, and lists upcoming in date order', () => {
     const today = '2026-11-15';
     const p = portfolioSummary(list, today);
     const vs = list.slice(0, 3).map((i) => valuation(i, today));
@@ -84,6 +89,8 @@ describe('portfolioSummary', () => {
     expect(p.current).toBeCloseTo(vs.reduce((s, v) => s + v.current, 0), 2);
     expect(p.gain).toBeCloseTo(1500 + vs[2].gain, 2);
     expect(p.byType.map((b) => b.type).sort()).toEqual(['fd', 'mf', 'stock']);
+    expect(p.byType.find((b) => b.type === 'stock').items).toHaveLength(1);
+    expect(p.byType.find((b) => b.type === 'stock').items[0].name).toBe('Infy');
     expect(p.upcoming).toEqual([
       { id: 'f', name: 'SBI FD', kind: 'maturity', date: '2026-12-01' },
       { id: 'm', name: 'Index SIP', kind: 'sip', date: '2026-12-05' },

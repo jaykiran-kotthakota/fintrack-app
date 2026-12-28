@@ -19,7 +19,7 @@ const TYPE_OPTIONS = [
 
 export default function TransactionsScreen({ navigation, route }) {
   const { colors } = useTheme();
-  const { transactions, refreshing, loaded, reload } = useTransactions(navigation);
+  const { transactions, refreshing, loaded, reload, pullRefresh } = useTransactions(navigation);
   const [typeFilter, setTypeFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState(null);
   const [monthFilter, setMonthFilter] = useState(null);
@@ -165,7 +165,7 @@ export default function TransactionsScreen({ navigation, route }) {
           />
         )}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing && loaded} onRefresh={pullRefresh || reload} tintColor={colors.primary} />}
         ListEmptyComponent={
           !loaded ? (
             <TransactionListSkeleton />

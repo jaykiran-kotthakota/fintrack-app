@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,7 +9,8 @@ import { Card, Chip } from '../components/ui';
 import { saveInvestment, deleteInvestment } from '../services/investments';
 import { useDialog } from '../components/Dialog';
 import { describeError } from '../utils/errors';
-import { INVESTMENT_TYPES, INVESTMENT_COLORS, todayStr, typeInfo } from '../utils/investments';
+import { formatINR } from '../utils/format';
+import { INVESTMENT_TYPES, INVESTMENT_COLORS, todayStr, typeInfo, valuation } from '../utils/investments';
 
 const num = (s) => {
   const n = parseFloat(String(s ?? '').replace(/,/g, ''));
@@ -24,7 +25,8 @@ const FIELDS = {
   stock: [
     { ...NAME, placeholder: 'e.g. Infosys' },
     { key: 'qty', label: 'Quantity', placeholder: 'Number of shares', group: 'amount', error: 'Enter how many shares you hold' },
-    { key: 'avgPrice', label: 'Average price', placeholder: 'Price per share', group: 'amount', error: 'Enter the average price you paid per share' },
+    { key: 'avgPrice', label: 'Average price', placeholder: 'Price per share', group: 'amount', optional: true },
+    { key: 'invested', label: 'Invested amount (optional)', placeholder: 'Total invested amount', group: 'amount', optional: true },
     { key: 'currentPrice', label: 'Current price (optional)', placeholder: "Today's price per share", group: 'amount', optional: true },
   ],
   mf: [
@@ -84,14 +86,41 @@ export default function InvestmentFormScreen({ route, navigation }) {
   });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
+  const [savedBanner, setSavedBanner] = useState(null);
   const [saving, setSaving] = useState(false);
   const [picker, setPicker] = useState(null);
   const { confirm, notify } = useDialog();
-  const set = (k) => (v) => setF((o) => ({ ...o, [k]: v }));
+  const ts = useMemo(() => StyleSheet.create({
+    bg: { backgroundColor: colors.bg },
+    surfaceBorder: { borderColor: colors.border, backgroundColor: colors.surface },
+    text: { color: colors.text },
+    muted: { color: colors.textMuted },
+    danger: { color: colors.danger },
+    success: { color: colors.success },
+    primaryFill: { backgroundColor: colors.primary },
+    primaryBorder: { borderColor: colors.primary },
+    primaryText: { color: colors.primary },
+    onPrimaryText: { color: colors.onPrimary },
+  }), [colors]);
+  const set = (k) => (v) => {
+    setSavedBanner(null);
+    setF((o) => ({ ...o, [k]: v }));
+  };
 
   const fields = type ? FIELDS[type].filter((d) => !d.when || d.when(f)) : [];
 
-  const handleSave = async () => {
+  const liveSummary = useMemo(() => {
+    if (!type || (type !== 'stock' && type !== 'mf')) return null;
+    const draft = { type, ...f };
+    ['qty', 'avgPrice', 'invested', 'currentPrice', 'sipAmount', 'lumpsum', 'currentValue', 'sipDay'].forEach((k) => {
+      if (f[k] !== undefined && f[k] !== '') draft[k] = num(f[k]);
+    });
+    const v = valuation(draft);
+    if (!v.invested && !v.current) return null;
+    return v;
+  }, [type, f]);
+
+  const handleSave = async (addAnother = false) => {
     const errs = {};
     const out = { type };
     fields.forEach((d) => {
@@ -108,6 +137,9 @@ export default function InvestmentFormScreen({ route, navigation }) {
         else out[d.key] = n;
       }
     });
+    if (type === 'stock' && out.avgPrice == null && out.invested == null) {
+      errs.avgPrice = 'Enter the average price you paid per share';
+    }
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setFormError(null);
@@ -117,7 +149,13 @@ export default function InvestmentFormScreen({ route, navigation }) {
       FIELDS[type].forEach((d) => { if (!(d.key in out)) delete base[d.key]; });
       const changedValue = VALUE_KEYS.some((k) => out[k] != null && out[k] !== initial?.[k]);
       await saveInvestment({ ...base, ...out, ...(changedValue ? { valueUpdatedAt: new Date().toISOString() } : {}) });
-      navigation.goBack();
+      if (addAnother && !initial) {
+        setF({ ...DEFAULTS });
+        setErrors({});
+        setSavedBanner(`${out.name} saved. Add another ${typeInfo(type).label.toLowerCase()} holding below.`);
+      } else {
+        navigation.goBack();
+      }
     } catch (err) {
       setFormError(describeError(err, 'Saving this investment'));
     } finally {
@@ -176,8 +214,8 @@ export default function InvestmentFormScreen({ route, navigation }) {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <SafeAreaView style={[styles.container, ts.bg]}>
+      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
             {type && !initial ? (
@@ -220,7 +258,30 @@ export default function InvestmentFormScreen({ route, navigation }) {
               );
             })
           )}
-          {formError ? <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text> : null}
+          {savedBanner ? <Text style={[styles.savedBanner, ts.success]}>{savedBanner}</Text> : null}
+          {liveSummary ? (
+            <Card style={styles.previewCard}>
+              <View style={styles.previewRow}>
+                <View style={styles.container}>
+                  <Text style={[styles.fieldLabel, ts.muted]}>Invested</Text>
+                  <Text style={[styles.previewValue, ts.text]}>{formatINR(liveSummary.invested)}</Text>
+                </View>
+                <View style={styles.container}>
+                  <Text style={[styles.fieldLabel, ts.muted]}>Current value</Text>
+                  <Text style={[styles.previewValue, ts.text]}>{formatINR(liveSummary.current)}</Text>
+                </View>
+                {liveSummary.gain != null ? (
+                  <View style={styles.container}>
+                    <Text style={[styles.fieldLabel, ts.muted]}>Gain</Text>
+                    <Text style={[styles.previewValue, liveSummary.gain >= 0 ? ts.success : ts.danger]}>
+                      {`${liveSummary.gain < 0 ? '−' : '+'}${formatINR(Math.abs(liveSummary.gain))}`}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            </Card>
+          ) : null}
+          {formError ? <Text style={[styles.formError, ts.danger]}>{formError}</Text> : null}
 
           {picker && (
             <DateTimePicker
@@ -239,15 +300,25 @@ export default function InvestmentFormScreen({ route, navigation }) {
           <View style={styles.footer}>
             <Pressable
               accessibilityRole="button"
-              style={({ pressed }) => [styles.saveBtn, { backgroundColor: colors.primary }, (pressed || saving) && { opacity: 0.85 }]}
-              onPress={handleSave}
+              style={({ pressed }) => [styles.saveBtn, ts.primaryFill, (pressed || saving) && styles.pressedBtn]}
+              onPress={() => handleSave(false)}
               disabled={saving}
             >
-              <Text style={[styles.saveText, { color: colors.onPrimary }]}>{saving ? 'Saving…' : 'Save'}</Text>
+              <Text style={[styles.saveText, ts.onPrimaryText]}>{saving ? 'Saving…' : 'Save'}</Text>
             </Pressable>
+            {!initial ? (
+              <Pressable
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.anotherBtn, ts.primaryBorder, (pressed || saving) && styles.pressedBtn]}
+                onPress={() => handleSave(true)}
+                disabled={saving}
+              >
+                <Text style={[styles.anotherText, ts.primaryText]}>Save & add another</Text>
+              </Pressable>
+            ) : null}
             {initial ? (
               <Pressable accessibilityRole="button" onPress={handleDelete} style={styles.deleteBtn} hitSlop={6}>
-                <Text style={[styles.deleteText, { color: colors.danger }]}>Delete investment</Text>
+                <Text style={[styles.deleteText, ts.danger]}>Delete investment</Text>
               </Pressable>
             ) : null}
           </View>
@@ -280,6 +351,13 @@ const styles = StyleSheet.create({
   footer: { paddingHorizontal: 24, paddingBottom: 16, paddingTop: 8, maxWidth: 600, width: '100%', alignSelf: 'center' },
   saveBtn: { borderRadius: 18, paddingVertical: 18, alignItems: 'center' },
   saveText: { fontFamily: fonts.sansBold, fontSize: 16 },
+  anotherBtn: { borderRadius: 18, borderWidth: 1, paddingVertical: 14, alignItems: 'center', marginTop: 10 },
+  anotherText: { fontFamily: fonts.sansSemi, fontSize: 15 },
+  savedBanner: { fontFamily: fonts.sansMedium, fontSize: 14, marginTop: 12 },
+  previewCard: { marginTop: 16, paddingVertical: 14 },
+  previewRow: { flexDirection: 'row', gap: 12 },
+  previewValue: { fontFamily: fonts.sansSemi, fontSize: 15, marginTop: 2 },
+  pressedBtn: { opacity: 0.85 },
   deleteBtn: { alignItems: 'center', justifyContent: 'center', minHeight: 44, marginTop: 8 },
   deleteText: { fontFamily: fonts.sansSemi, fontSize: 15 },
 });

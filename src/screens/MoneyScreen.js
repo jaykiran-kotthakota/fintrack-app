@@ -30,7 +30,7 @@ const shortDate = (ms) => new Date(ms).toLocaleDateString('en-IN', { day: 'numer
 
 export default function MoneyScreen({ navigation, route }) {
   const { colors } = useTheme();
-  const { transactions, refreshing, loaded, reload } = useTransactions(navigation);
+  const { transactions, refreshing, loaded, reload, pullRefresh } = useTransactions(navigation);
   const { accounts, detected, loaded: accountsLoaded, reload: reloadAccounts } = useAccounts(navigation, transactions);
   const [segment, setSegment] = useState(route?.params?.segment || 'overview');
 
@@ -38,13 +38,13 @@ export default function MoneyScreen({ navigation, route }) {
     if (route?.params?.segment) setSegment(route.params.segment);
   }, [route?.params?.segment]);
 
-  const refresh = () => { reload(); reloadAccounts(); };
+  const refresh = () => { (pullRefresh || reload)(); reloadAccounts(); };
 
   return (
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
       <ScrollView
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing && accountsLoaded} onRefresh={refresh} tintColor={colors.primary} />}
       >
         <ScreenTitle style={styles.screenTitle}>Money</ScreenTitle>
         <View style={styles.segmentWrap}>
@@ -186,23 +186,57 @@ function Overview({ navigation, accounts, detected, transactions, loaded }) {
 const pctLabel = (pct) => (pct == null ? '' : `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}%`);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+function holdingSubMeta(item, val) {
+  if (item.type === 'stock') {
+    const qty = Number(item.qty) || 0;
+    const unitLabel = qty === 1 ? 'stock' : 'stocks';
+    const pricePart = item.currentPrice != null ? ` · Now ${formatINR(item.currentPrice)}` : '';
+    return `${qty} ${unitLabel} · Inv ${formatINR(val.invested)}${pricePart}`;
+  }
+  if (item.type === 'mf') {
+    const sipPart = item.mode !== 'lumpsum' && item.sipAmount ? `SIP ${formatINR(item.sipAmount)}/mo` : 'Lump sum';
+    return `${sipPart} · Inv ${formatINR(val.invested)}`;
+  }
+  return `Inv ${formatINR(val.invested)}`;
+}
+
 function SavingsInvestments({ primary, navigation, portfolio, investments, savings, transactions }) {
   const { colors } = useTheme();
+  const [expanded, setExpanded] = useState({ stock: true, mf: true });
+  const ts = useMemo(() => StyleSheet.create({
+    text: { color: colors.text },
+    muted: { color: colors.textMuted },
+    success: { color: colors.success },
+    danger: { color: colors.danger },
+    primaryText: { color: colors.primary },
+    onPrimaryText: { color: colors.onPrimary },
+    primaryFill: { backgroundColor: colors.primary },
+    primaryBorder: { borderColor: colors.primary },
+    borderBg: { backgroundColor: colors.border },
+    borderLine: { borderColor: colors.border, borderBottomColor: colors.border },
+  }), [colors]);
+
   const has = investments.some((i) => !i.closed);
-  const gainColor = portfolio.gain >= 0 ? colors.success : colors.danger;
-  const addInvestment = () => navigation.navigate('InvestmentForm', {});
+  const addInvestment = (type) => navigation.navigate('InvestmentForm', type ? { type } : {});
+  const toggleGroup = (type) => setExpanded((prev) => ({ ...prev, [type]: !prev[type] }));
+
   return (
     <View>
-      <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>Savings & investments</Text>
+      <Text style={[styles.sectionTitle, ts.muted]}>Savings & investments</Text>
       {has ? (
         <Card style={styles.investCard}>
           <View style={styles.worthRow}>
             <InvestStat label="Invested" value={formatINR(portfolio.invested)} />
             <InvestStat label="Current value" value={formatINR(portfolio.current)} />
-            <InvestStat label="Gain" value={`${portfolio.gain < 0 ? '−' : ''}${formatINR(Math.abs(portfolio.gain))}`} sub={pctLabel(portfolio.gainPct)} color={gainColor} />
+            <InvestStat
+              label="Gain"
+              value={`${portfolio.gain < 0 ? '−' : ''}${formatINR(Math.abs(portfolio.gain))}`}
+              sub={pctLabel(portfolio.gainPct)}
+              color={portfolio.gain >= 0 ? colors.success : colors.danger}
+            />
           </View>
           {portfolio.current > 0 && (
-            <View style={[styles.allocBar, { backgroundColor: colors.border }]}>
+            <View style={[styles.allocBar, ts.borderBg]}>
               {portfolio.byType.map((t) => (
                 <View key={t.type} style={{ flex: t.current, backgroundColor: INVESTMENT_COLORS[t.type] }} />
               ))}
@@ -210,27 +244,93 @@ function SavingsInvestments({ primary, navigation, portfolio, investments, savin
           )}
           {portfolio.byType.map((t, i) => {
             const pct = t.invested ? ((t.current - t.invested) / t.invested) * 100 : null;
+            const isOpen = !!expanded[t.type];
+            const items = t.items || [];
             return (
-              <Pressable key={t.type} accessibilityRole="button" onPress={() => navigation.navigate('InvestmentDetails', { type: t.type })}
-                style={({ pressed }) => [styles.row, styles.rowTop, i < portfolio.byType.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <View style={[styles.typeDot, { backgroundColor: INVESTMENT_COLORS[t.type] }]}>
-                  <Ionicons name={typeInfo(t.type).icon} size={16} color="#fff" />
+              <View
+                key={t.type}
+                style={[styles.groupWrap, i < portfolio.byType.length - 1 && [styles.dividerBorder, ts.borderLine]]}
+              >
+                <View style={styles.groupHeaderRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => navigation.navigate('InvestmentDetails', { type: t.type })}
+                    style={({ pressed }) => [styles.groupTitlePressable, pressed && styles.pressed]}
+                  >
+                    <View style={[styles.typeDot, { backgroundColor: INVESTMENT_COLORS[t.type] }]}>
+                      <Ionicons name={typeInfo(t.type).icon} size={16} color="#fff" />
+                    </View>
+                    <Text style={[styles.rowName, styles.flex, ts.text]} numberOfLines={1}>
+                      {`${typeInfo(t.type).label} · ${plural(t.count, 'holding')}`}
+                    </Text>
+                    <View style={styles.alignEnd}>
+                      <Text style={[styles.rowAmount, ts.text]}>{formatINR(t.current)}</Text>
+                      {pct ? <Text style={[styles.rowMeta, pct >= 0 ? ts.success : ts.danger]}>{pctLabel(pct)}</Text> : null}
+                    </View>
+                  </Pressable>
+                  <View style={styles.groupActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Add ${typeInfo(t.type).label}`}
+                      onPress={() => addInvestment(t.type)}
+                      style={({ pressed }) => [styles.miniAddBtn, ts.primaryBorder, pressed && styles.pressed]}
+                    >
+                      <Ionicons name="add" size={14} color={colors.primary} />
+                      <Text style={[styles.miniAddText, ts.primaryText]}>Add</Text>
+                    </Pressable>
+                    {items.length > 0 && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${isOpen ? 'Collapse' : 'Expand'} ${typeInfo(t.type).label}`}
+                        onPress={() => toggleGroup(t.type)}
+                        style={({ pressed }) => [styles.chevronBtn, pressed && styles.pressed]}
+                      >
+                        <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
-                <Text style={[styles.rowName, styles.flex, { color: colors.text }]} numberOfLines={1}>
-                  {`${typeInfo(t.type).label} · ${plural(t.count, 'holding')}`}
-                </Text>
-                <View style={styles.alignEnd}>
-                  <Text style={[styles.rowAmount, { color: colors.text }]}>{formatINR(t.current)}</Text>
-                  {pct ? <Text style={[styles.rowMeta, { color: pct >= 0 ? colors.success : colors.danger }]}>{pctLabel(pct)}</Text> : null}
-                </View>
-              </Pressable>
+
+                {isOpen && items.length > 0 && (
+                  <View style={styles.subList}>
+                    {items.map((item) => {
+                      const v = item.val;
+                      const subGainColor = v.gain == null ? ts.muted : v.gain >= 0 ? ts.success : ts.danger;
+                      const gainSign = v.gain != null && v.gain < 0 ? '−' : '+';
+                      return (
+                        <Pressable
+                          key={item.id}
+                          accessibilityRole="button"
+                          onPress={() => navigation.navigate('InvestmentForm', { investment: item })}
+                          style={({ pressed }) => [styles.subRow, ts.borderLine, pressed && styles.pressed]}
+                        >
+                          <View style={styles.flex}>
+                            <Text style={[styles.subRowName, ts.text]} numberOfLines={1}>{item.name}</Text>
+                            <Text style={[styles.subRowMeta, ts.muted]} numberOfLines={1}>
+                              {holdingSubMeta(item, v)}
+                            </Text>
+                          </View>
+                          <View style={styles.alignEnd}>
+                            <Text style={[styles.subRowAmount, ts.text]}>{formatINR(v.current)}</Text>
+                            {v.gain != null && (
+                              <Text style={[styles.subRowMeta, subGainColor]}>
+                                {`${gainSign}${formatINR(Math.abs(v.gain))}${v.gainPct != null ? ` (${pctLabel(v.gainPct)})` : ''}`}
+                              </Text>
+                            )}
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
             );
           })}
         </Card>
       ) : (
         <Card style={styles.investEmpty}>
           <Ionicons name="trending-up" size={28} color={colors.primary} />
-          <Text style={[styles.investEmptyText, { color: colors.text }]}>Track your stocks, SIPs and FDs in one place</Text>
+          <Text style={[styles.investEmptyText, ts.text]}>Track your stocks, SIPs and FDs in one place</Text>
         </Card>
       )}
 
@@ -245,12 +345,12 @@ function SavingsInvestments({ primary, navigation, portfolio, investments, savin
 
       {portfolio.upcoming.length > 0 && (
         <>
-          <Text style={[styles.subTitle, { color: colors.textMuted }]}>Coming up</Text>
+          <Text style={[styles.subTitle, ts.muted]}>Coming up</Text>
           <Card style={styles.sectionCard}>
             {portfolio.upcoming.map((u, i) => (
-              <View key={`${u.id}:${u.kind}`} style={[styles.row, styles.rowTop, i < portfolio.upcoming.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
-                <Text style={[styles.rowName, styles.flex, { color: colors.text }]} numberOfLines={1}>{u.name}</Text>
-                <Text style={[styles.rowMeta, { color: colors.textMuted }]}>
+              <View key={`${u.id}:${u.kind}`} style={[styles.row, styles.rowTop, i < portfolio.upcoming.length - 1 && [styles.dividerBorder, ts.borderLine]]}>
+                <Text style={[styles.rowName, styles.flex, ts.text]} numberOfLines={1}>{u.name}</Text>
+                <Text style={[styles.rowMeta, ts.muted]}>
                   {`${u.kind === 'sip' ? 'SIP' : 'Matures'} ${shortDate(new Date(`${u.date}T00:00:00`).getTime())}`}
                 </Text>
               </View>
@@ -259,10 +359,29 @@ function SavingsInvestments({ primary, navigation, portfolio, investments, savin
         </>
       )}
 
-      <Pressable accessibilityRole="button" onPress={addInvestment}
-        style={({ pressed }) => [styles.secondaryBtn, { borderColor: colors.primary }, primary && { backgroundColor: colors.primary }, pressed && { opacity: 0.85 }]}>
+      <View style={styles.quickAddRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => addInvestment('stock')}
+          style={({ pressed }) => [styles.quickAddChip, ts.primaryBorder, pressed && styles.pressed]}
+        >
+          <Ionicons name="add" size={16} color={colors.primary} />
+          <Text style={[styles.quickAddText, ts.primaryText]}>Stock</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => addInvestment('mf')}
+          style={({ pressed }) => [styles.quickAddChip, ts.primaryBorder, pressed && styles.pressed]}
+        >
+          <Ionicons name="add" size={16} color={colors.primary} />
+          <Text style={[styles.quickAddText, ts.primaryText]}>Mutual fund / SIP</Text>
+        </Pressable>
+      </View>
+
+      <Pressable accessibilityRole="button" onPress={() => addInvestment()}
+        style={({ pressed }) => [styles.secondaryBtn, ts.primaryBorder, primary && ts.primaryFill, pressed && styles.pressedBtn]}>
         <Ionicons name="add" size={18} color={primary ? colors.onPrimary : colors.primary} />
-        <Text style={[styles.addLinkText, { color: primary ? colors.onPrimary : colors.primary }]}>Add investment</Text>
+        <Text style={[styles.addLinkText, primary ? ts.onPrimaryText : ts.primaryText]}>Add investment</Text>
       </Pressable>
     </View>
   );
@@ -366,6 +485,24 @@ const styles = StyleSheet.create({
   alignEnd: { alignItems: 'flex-end' },
   stackGap: { marginTop: 12 },
   subTitle: { fontFamily: fonts.sansSemi, fontSize: 13, marginTop: 16, marginBottom: 8 },
-  secondaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 18, minHeight: 48, marginTop: 12, gap: 6 },
+  secondaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 18, minHeight: 48, marginTop: 10, gap: 6 },
   addLinkText: { fontFamily: fonts.sansSemi, fontSize: 15 },
+  groupWrap: { paddingVertical: 8 },
+  groupHeaderRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 6 },
+  groupTitlePressable: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  groupActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 8 },
+  miniAddBtn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1, gap: 2 },
+  miniAddText: { fontFamily: fonts.sansSemi, fontSize: 12 },
+  chevronBtn: { padding: 6 },
+  subList: { paddingLeft: 40, paddingBottom: 6 },
+  subRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  subRowName: { fontFamily: fonts.sansMedium, fontSize: 14 },
+  subRowMeta: { fontFamily: fonts.sans, fontSize: 12, marginTop: 2 },
+  subRowAmount: { fontFamily: fonts.sansMedium, fontSize: 14, marginLeft: 12 },
+  quickAddRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  quickAddChip: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 14, minHeight: 40, gap: 4 },
+  quickAddText: { fontFamily: fonts.sansSemi, fontSize: 13 },
+  dividerBorder: { borderBottomWidth: 1 },
+  pressed: { opacity: 0.6 },
+  pressedBtn: { opacity: 0.85 },
 });

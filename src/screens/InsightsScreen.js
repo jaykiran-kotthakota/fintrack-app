@@ -23,12 +23,12 @@ function shareSentence(pct) {
 // Standalone screen (kept for deep links); the Money tab renders InsightsContent directly.
 export default function InsightsScreen({ navigation }) {
   const { colors } = useTheme();
-  const { transactions, refreshing, loaded, reload } = useTransactions(navigation);
+  const { transactions, refreshing, loaded, reload, pullRefresh } = useTransactions(navigation);
   return (
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
       <ScrollView
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing && loaded} onRefresh={pullRefresh || reload} tintColor={colors.primary} />}
       >
         <ScreenTitle style={{ marginBottom: 8 }}>Insights</ScreenTitle>
         <InsightsContent navigation={navigation} transactions={transactions} loaded={loaded} />

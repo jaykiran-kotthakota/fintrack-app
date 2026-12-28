@@ -20,7 +20,7 @@ import {
 export default function DashboardScreen({ navigation }) {
   const { colors } = useTheme();
   const { isOnline } = useNetworkStatus();
-  const { transactions, pendingCount, syncStatus, refreshing, loaded, reload } = useTransactions(navigation);
+  const { transactions, pendingCount, syncStatus, refreshing, loaded, reload, pullRefresh } = useTransactions(navigation);
   const { confirm } = useDialog();
   const [selectedMonth, setSelectedMonth] = useState(null);
   const user = auth.currentUser;
@@ -62,7 +62,7 @@ export default function DashboardScreen({ navigation }) {
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.bg }]}>
       <ScrollView
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing && loaded} onRefresh={pullRefresh || reload} tintColor={colors.primary} />}
       >
         <View style={styles.header}>
           <Pressable style={[styles.avatar, { backgroundColor: colors.ink }]} onPress={() => navigation.navigate('Profile')}>

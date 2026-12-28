@@ -63,6 +63,8 @@ export async function listInvestments() {
 
 export async function saveInvestment(input) {
   const { uid } = await ensureSignedIn();
+  if (!uid) throw new Error('Authentication required');
+  if (!input?.type || typeof input.type !== 'string') throw new Error('Investment type is required');
   const now = new Date().toISOString();
   const cached = await readCache(uid);
   const existing = input.id ? cached.find((a) => a.id === input.id) : null;

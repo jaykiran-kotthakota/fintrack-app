@@ -5,6 +5,14 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    match /users/{uid}/investments/{investmentId} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.id == investmentId
+        && request.resource.data.type is string;
+      allow delete: if isOwner(uid);
+    }
+
     // Everything a user has (transactions, deleted tombstones) lives under users/{uid} (M17)
     match /users/{uid}/{document=**} {
       allow read, write: if isOwner(uid);

@@ -100,6 +100,18 @@ function Holding({ inv, onEdit, onSaved }) {
   const gainColor = v.gain == null ? colors.textMuted : v.gain >= 0 ? colors.success : colors.danger;
   const gainText = v.gain == null ? '—' : `${v.gain < 0 ? '−' : '+'}${formatINR(Math.abs(v.gain))}${v.gainPct != null ? ` (${v.gainPct.toFixed(1)}%)` : ''}`;
   const lines = [];
+  if (inv.type === 'stock') {
+    const qty = Number(inv.qty) || 0;
+    const avg = inv.avgPrice != null ? inv.avgPrice : qty ? v.invested / qty : null;
+    const parts = [`${qty} ${qty === 1 ? 'stock' : 'stocks'}`];
+    if (avg != null) parts.push(`Avg ${formatINR(avg)}`);
+    if (inv.currentPrice != null) parts.push(`Present ${formatINR(inv.currentPrice)}`);
+    lines.push(parts.join(' · '));
+  }
+  if (inv.type === 'mf') {
+    if (inv.mode !== 'lumpsum' && inv.sipAmount) lines.push(`SIP ${formatINR(inv.sipAmount)}/mo (day ${inv.sipDay || 1})`);
+    else if (inv.lumpsum) lines.push(`Lump sum ${formatINR(inv.lumpsum)}`);
+  }
   if (inv.type === 'fd' || inv.type === 'rd') {
     lines.push(`${v.matured ? 'Matured on' : 'Matures'} ${niceDate(v.maturityDate)} · ${formatINR(v.maturityValue)}`);
   }
@@ -108,7 +120,7 @@ function Holding({ inv, onEdit, onSaved }) {
 
   return (
     <Card style={styles.card}>
-      <Pressable accessibilityRole="button" onPress={onEdit} style={({ pressed }) => [pressed && { opacity: 0.6 }]}>
+      <Pressable accessibilityRole="button" onPress={onEdit} style={({ pressed }) => [pressed && styles.pressed]}>
         <View style={styles.rowTop}>
           <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>{inv.name}</Text>
           {v.matured ? (
@@ -185,4 +197,5 @@ const styles = StyleSheet.create({
   footer: { paddingHorizontal: 24, paddingBottom: 16, paddingTop: 8, maxWidth: 720, width: '100%', alignSelf: 'center' },
   primaryBtn: { borderRadius: 18, paddingVertical: 18, alignItems: 'center' },
   primaryText: { fontFamily: fonts.sansBold, fontSize: 16 },
+  pressed: { opacity: 0.6 },
 });
